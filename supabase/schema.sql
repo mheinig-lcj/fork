@@ -69,6 +69,11 @@ create table if not exists public.household_shares (
   check (from_household <> to_household)
 );
 
+-- Signed-in users may use the tables; the security rules below decide which rows.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.households, public.household_invites, public.members,
+  public.recipes, public.events, public.household_shares to authenticated;
+
 -- ============ Helper functions ============
 
 create or replace function public.is_member(hid uuid)
