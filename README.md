@@ -4,7 +4,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 
 **Live app:** https://mheinig-lcj.github.io/fork/
 
-## What works now (v0.1)
+## What works now (v0.2)
 
 - **Recipes** — search by name, ingredient, category, event name or date; filter by category.
 - **Scan** — take photos of the front/back of a card (compressed to ~300 KB each). The photo stays with the recipe so the original handwriting is never lost.
@@ -14,14 +14,20 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 - **Share & print** — QR code and link for every recipe; printable 4×6 card with the QR code.
 - **Backup** — download/restore everything as a JSON file.
 
-Data is stored on the device (IndexedDB) in this version.
+- **Family sync** (when `js/config.js` has Supabase values) — sign in with email + password, join a family cookbook with an invite code, share your cookbook with other families (recipes, optionally event notes), copy their recipes into yours, and public QR links for any recipe.
+
+Without Supabase values Fork runs on a single device (IndexedDB) with sample recipes.
+
+## Setting up family sync
+1. Create a Supabase project and turn off **Confirm email** (Authentication → Sign In / Providers → Email).
+2. Run `supabase/schema.sql` in the SQL Editor.
+3. Put the Project URL and publishable key in `js/config.js`.
+4. `.github/workflows/keep-awake.yml` pings the database every 3 days so the free project doesn't pause.
 
 ## Coming next
 
-1. **Family sync & sign-in** (Supabase) — shared recipe box for the family; public recipe links for QR codes.
-2. **Automatic card reading** — a small Cloudflare Worker sends card photos to Claude to read handwriting and typed cards.
-3. **Import from a link** — reads the recipe data most sites publish; keeps the URL, site and author.
-4. **Households** — other families get their own cookbook and can share it with each other (recipes by default, event notes optional).
+1. **Automatic card reading** — a small Cloudflare Worker sends card photos to Claude to read handwriting and typed cards.
+2. **Import from a link** — reads the recipe data most sites publish; keeps the URL, site and author.
 
 ## Project layout
 
@@ -29,11 +35,16 @@ Data is stored on the device (IndexedDB) in this version.
 index.html            app shell
 css/app.css           styles (incl. 4×6 print layout)
 js/app.js             screens and routing
-js/store.js           data layer (swap point for Supabase)
+js/store.js           picks local or family-sync storage
+js/local.js           on-device storage (IndexedDB)
+js/cloud.js           Supabase sign-in, families, sharing, photos
+js/config.js          Supabase URL + publishable key
+supabase/schema.sql   tables, security rules, storage bucket
 js/scale.js           ingredient parsing, scaling, weights
 js/images.js          photo compression
 js/samples.js         sample recipes shown on first launch
 vendor/qrcode.js      QR generator (MIT, Kazuhiko Arase)
+vendor/supabase.js    supabase-js v2 (MIT)
 ```
 
 No build step — GitHub Pages serves the files as-is.

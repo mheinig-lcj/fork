@@ -150,3 +150,17 @@ dialog h3 { margin: 0 0 10px; font: 700 22px var(--serif); }
   main { padding: 0; max-width: none; }
   .printcard { margin: 0; border: 0; width: 6in; }
 }
+
+/* v0.2: sign-in, segmented control, family admin */
+.seg { display: flex; background: #efe4cd; border-radius: 999px; padding: 3px; margin: 6px 0 12px; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 8px 10px; border-radius: 999px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px #0002; }
+.welcome { text-align: center; padding: 28px 0 10px; }
+.welcome img { border-radius: 20px; }
+.welcome h1 { font: 700 34px var(--serif); margin: 10px 0 4px; }
+.brand { color: var(--red); }
+.brand-sm { font: 700 22px var(--serif); color: var(--red); }
+.code { font: 700 20px ui-monospace, Menlo, monospace; letter-spacing: 3px; background: #f1e7d3; padding: 4px 10px; border-radius: 8px; }
+.sharerow { justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.bar { height: 10px; background: #efe4cd; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+.bar span { display: block; height: 100%; background: var(--red); }

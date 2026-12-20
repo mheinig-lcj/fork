@@ -1,0 +1,215 @@
+// Family sync through Supabase. Same shapes as local.js so the screens don't care.
+
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
+export let sb = null;
+export const session = { user: null, household: null, member: null };
+
+const BUCKET = 'cards';
+
+function check({ data, error }) {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ---------- Session ----------
+export async function init() {
+  if (!configured) return session;
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  const { data } = await sb.auth.getSession();
+  session.user = data.session?.user || null;
+  if (session.user) await loadHousehold();
+  return session;
+}
+
+async function loadHousehold() {
+  const rows = check(await sb.from('members').select('household_id, display_name, role, households(id, name, share_code)').eq('user_id', session.user.id).order('created_at'));
+  const pick = rows.find(r => r.household_id === localStorage.getItem('fork.household')) || rows[0];
+  session.member = pick || null;
+  session.household = pick ? pick.households : null;
+  return session;
+}
+
+export async function signUp(email, password, name) {
+  const data = check(await sb.auth.signUp({ email, password, options: { data: { name } } }));
+  if (!data.session) throw new Error('Account created, but sign-in needs email confirmation. In Supabase, turn off “Confirm email” under Authentication → Sign In / Providers → Email.');
+  session.user = data.user;
+  await loadHousehold();
+}
+
+export async function signIn(email, password) {
+  const data = check(await sb.auth.signInWithPassword({ email, password }));
+  session.user = data.user;
+  await loadHousehold();
+}
+
+export async function signOut() {
+  await sb.auth.signOut();
+  session.user = session.household = session.member = null;
+}
+
+export const myName = () => session.member?.display_name || session.user?.user_metadata?.name || '';
+
+export async function createHousehold(name) {
+  const id = check(await sb.rpc('create_household', { hh_name: name, my_name: myName() }));
+  localStorage.setItem('fork.household', id);
+  await loadHousehold();
+}
+
+export async function joinHousehold(code) {
+  const id = check(await sb.rpc('join_household', { code, my_name: myName() }));
+  localStorage.setItem('fork.household', id);
+  await loadHousehold();
+}
+
+// ---------- Family admin ----------
+export async function familyInfo() {
+  const hid = session.household.id;
+  const [members, invite, shares] = await Promise.all([
+    sb.from('members').select('user_id, display_name, role').eq('household_id', hid).order('created_at').then(check),
+    sb.from('household_invites').select('invite_code').eq('household_id', hid).maybeSingle().then(check),
+    sb.from('household_shares').select('from_household, to_household, include_notes, from:households!household_shares_from_household_fkey(name), to:households!household_shares_to_household_fkey(name)').then(check),
+  ]);
+  return {
+    members,
+    inviteCode: invite?.invite_code || '',
+    shareCode: session.household.share_code,
+    outgoing: shares.filter(s => s.from_household === hid),
+    incoming: shares.filter(s => s.to_household === hid),
+  };
+}
+
+export const newInviteCode = () => sb.rpc('new_invite_code', { hid: session.household.id }).then(check);
+export const shareWith = (code, notes) => sb.rpc('share_with', { hid: session.household.id, their_code: code, notes }).then(check);
+export const setShareNotes = (to, notes) => sb.from('household_shares').update({ include_notes: notes }).eq('from_household', session.household.id).eq('to_household', to).then(check);
+export const removeShare = (from, to) => sb.from('household_shares').delete().eq('from_household', from).eq('to_household', to).then(check);
+export const photoStorageMb = () => sb.rpc('photo_storage_mb').then(check);
+
+// ---------- Mapping ----------
+const toRecipe = row => row && ({
+  id: row.id, title: row.title, categories: row.categories || [], yield: row.yield || '',
+  ingredients: row.ingredients || [], steps: row.steps || [], notes: row.notes || '',
+  source: row.source || {}, images: row.images || [],
+  householdId: row.household_id, householdName: row.households?.name,
+  shared: row.household_id !== session.household?.id,
+  createdAt: row.created_at, updatedAt: row.updated_at,
+});
+const toEvent = row => row && ({
+  id: row.id, name: row.name, date: row.date || '', notes: row.notes || '', items: row.items || [],
+  householdId: row.household_id, createdAt: row.created_at, updatedAt: row.updated_at,
+});
+
+// ---------- Photos ----------
+async function uploadImages(images) {
+  const out = [];
+  for (const src of images || []) {
+    if (!src.startsWith('data:')) { out.push(src); continue; }
+    const blob = await (await fetch(src)).blob();
+    const path = `${session.household.id}/${crypto.randomUUID()}.jpg`;
+    check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+    out.push(sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+  }
+  return out;
+}
+
+function ownPhotoPaths(images) {
+  const marker = `/storage/v1/object/public/${BUCKET}/${session.household.id}/`;
+  return (images || []).filter(u => u.includes(marker)).map(u => u.split(`/public/${BUCKET}/`)[1]);
+}
+
+// ---------- Recipes ----------
+export async function listRecipes() {
+  const rows = check(await sb.from('recipes').select('*').eq('household_id', session.household.id).order('title'));
+  return rows.map(toRecipe);
+}
+
+export async function listSharedRecipes() {
+  const rows = check(await sb.from('recipes').select('*, households(name)').neq('household_id', session.household.id).order('title'));
+  return rows.map(toRecipe);
+}
+
+export async function getRecipe(id) {
+  const row = check(await sb.from('recipes').select('*, households(name)').eq('id', id).maybeSingle());
+  return toRecipe(row);
+}
+
+export async function getPublicRecipe(id) {
+  const client = sb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const { data, error } = await client.rpc('get_public_recipe', { rid: id });
+  if (error || !data) return null;
+  return { ...toRecipe({ ...data, household_id: null }), householdName: data.household_name, shared: true, public: true };
+}
+
+export async function saveRecipe(r) {
+  const before = r.id && !r.shared ? await getRecipe(r.id) : null;
+  const images = await uploadImages(r.images);
+  const row = {
+    household_id: session.household.id, title: r.title, categories: r.categories || [], yield: r.yield || '',
+    ingredients: r.ingredients || [], steps: r.steps || [], notes: r.notes || '', source: r.source || {}, images,
+  };
+  let saved;
+  if (before) saved = check(await sb.from('recipes').update(row).eq('id', r.id).select().single());
+  else saved = check(await sb.from('recipes').insert(row).select().single());
+  // Clean up photos that were removed from the recipe.
+  if (before) {
+    const gone = ownPhotoPaths(before.images).filter(p => !images.some(u => u.endsWith(p)));
+    if (gone.length) await sb.storage.from(BUCKET).remove(gone);
+  }
+  return toRecipe(saved);
+}
+
+export async function deleteRecipe(id) {
+  const r = await getRecipe(id);
+  check(await sb.from('recipes').delete().eq('id', id));
+  const paths = ownPhotoPaths(r?.images);
+  if (paths.length) await sb.storage.from(BUCKET).remove(paths);
+  for (const ev of await listEvents()) {
+    if (ev.items.some(i => i.recipeId === id)) await saveEvent({ ...ev, items: ev.items.filter(i => i.recipeId !== id) });
+  }
+}
+
+// ---------- Events ----------
+export async function listEvents(householdId = session.household.id) {
+  const rows = check(await sb.from('events').select('*').eq('household_id', householdId).order('date', { ascending: false }));
+  return rows.map(toEvent);
+}
+
+export async function getEvent(id) {
+  return toEvent(check(await sb.from('events').select('*').eq('id', id).maybeSingle()));
+}
+
+export async function saveEvent(e) {
+  const row = { household_id: session.household.id, name: e.name, date: e.date || null, notes: e.notes || '', items: e.items || [] };
+  const saved = e.id
+    ? check(await sb.from('events').update(row).eq('id', e.id).select().single())
+    : check(await sb.from('events').insert(row).select().single());
+  return toEvent(saved);
+}
+
+export const deleteEvent = id => sb.from('events').delete().eq('id', id).then(check);
+
+// ---------- Moving this phone's recipes into the family cookbook ----------
+export async function importFromDevice(data, onProgress = () => {}) {
+  const recipes = (data.recipes || []).filter(r => !r.sample);
+  const idMap = {};
+  let n = 0;
+  for (const r of recipes) {
+    const saved = await saveRecipe({ ...r, id: null, shared: false });
+    idMap[r.id] = saved.id;
+    onProgress(++n, recipes.length);
+  }
+  const events = (data.events || []).filter(e => !e.sample);
+  for (const e of events) {
+    const items = (e.items || []).filter(i => idMap[i.recipeId]).map(i => ({ ...i, recipeId: idMap[i.recipeId] }));
+    await saveEvent({ ...e, id: null, items });
+  }
+  return { recipes: recipes.length, events: events.length };
+}
+
+export async function exportAll() {
+  const [recipes, events] = await Promise.all([listRecipes(), listEvents()]);
+  return { app: 'fork', version: 1, exportedAt: new Date().toISOString(), household: session.household.name, recipes, events };
+}

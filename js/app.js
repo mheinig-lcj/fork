@@ -7,7 +7,7 @@ const dlg = document.getElementById('dlg');
 const CATEGORY_SUGGESTIONS = ['Appetizers', 'Breads', 'Breakfast', 'Soups', 'Salads', 'Sides', 'Main Dishes', 'Casseroles', 'Desserts', 'Cookies', 'Cakes', 'Pies', 'Bars', 'Candy', 'Drinks', 'Holidays', 'Parties'];
 
 // Small UI state kept between screens.
-const state = { q: '', cat: 'All', scale: {}, weights: false, pendingImages: [], pendingSource: null, evq: '', evFrom: '', evTo: '' };
+const state = { q: '', cat: 'All', scale: {}, weights: false, pendingImages: [], pendingSource: null, evq: '', evFrom: '', evTo: '', box: 'ours' };
 
 // ---------- helpers ----------
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,6 +62,10 @@ function viewImage(src) {
 
 function sourceLine(r) {
   const s = r.source || {};
+  const copied = s.copiedFrom ? ` · Copied from the ${h(s.copiedFrom)} cookbook` : '';
+  return baseSource(r, s) + copied;
+}
+function baseSource(r, s) {
   if (s.type === 'url' && s.url) {
     const site = s.site || (() => { try { return new URL(s.url).hostname.replace(/^www\./, ''); } catch { return s.url; } })();
     return `From <a href="${h(s.url)}" target="_blank" rel="noopener">${h(site)}</a>${s.author ? ` · by ${h(s.author)}` : ''}`;
@@ -89,6 +93,10 @@ async function render() {
   const hash = location.hash || '#/';
   const tab = hash.startsWith('#/scan') || hash.startsWith('#/import') ? 'scan' : hash.startsWith('#/event') ? 'events' : hash.startsWith('#/more') ? 'more' : 'recipes';
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  const c = store.cloud;
+  const gated = c.configured && !hash.startsWith('#/r/') && (!c.session.user || !c.session.household);
+  document.getElementById('tabs').hidden = gated || (hash.startsWith('#/r/') && c.configured && !c.session.household);
+  if (gated) return c.session.user ? householdView() : authView();
   for (const [re, fn] of routes) {
     const m = hash.match(re);
     if (m) {
@@ -102,12 +110,15 @@ window.addEventListener('hashchange', () => { render().then(() => window.scrollT
 
 // ---------- Recipes list ----------
 async function listView() {
-  const [recipes, events] = await Promise.all([store.listRecipes(), store.listEvents()]);
+  const [own, events, sharedList] = await Promise.all([store.listRecipes(), store.listEvents(), store.listSharedRecipes()]);
+  if (!sharedList.length) state.box = 'ours';
+  const recipes = state.box === 'shared' ? sharedList : own;
   const cats = [...new Set(recipes.flatMap(r => r.categories || []))].sort();
   if (state.cat !== 'All' && !cats.includes(state.cat)) state.cat = 'All';
 
   view.innerHTML = `
     <header class="top"><h1 class="brand">Fork</h1><a class="btn small" href="#/new">+ New</a></header>
+    ${sharedList.length ? `<div class="seg"><button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">Our recipes</button><button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">Shared with us</button></div>` : ''}
     <input id="q" type="search" placeholder="Search recipes, ingredients, events, dates…" value="${h(state.q)}" autocomplete="off">
     <div class="chips">${['All', ...cats].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-c="${h(c)}">${h(c)}</button>`).join('')}</div>
     <div id="results" class="list"></div>`;
@@ -142,24 +153,27 @@ async function listView() {
         ${r.images?.[0] ? `<img class="thumb" src="${r.images[0]}" alt="">` : `<div class="thumb">${h(r.title[0] || '?')}</div>`}
         <div>
           <h3>${h(r.title)}</h3>
-          <div class="meta">${(r.categories || []).map(c => `<span class="tag">${h(c)}</span>`).join('')}${r.yield ? ` ${h(r.yield)}` : ''}</div>
+          <div class="meta">${r.shared && r.householdName ? `<span class="tag event">${h(r.householdName)}</span>` : ''}${(r.categories || []).map(c => `<span class="tag">${h(c)}</span>`).join('')}${r.yield ? ` ${h(r.yield)}` : ''}</div>
           ${viaEvent.has(r.id) ? `<div>${viaEvent.get(r.id).map(n => `<span class="tag event">📅 ${h(n)}</span>`).join('')}</div>` : ''}
         </div>
       </a>`).join('');
   };
   draw();
   $('#q').addEventListener('input', e => { state.q = e.target.value; draw(); });
+  $$('.seg button').forEach(b => b.addEventListener('click', () => { state.box = b.dataset.box; state.cat = 'All'; render(); }));
   $$('.chip').forEach(b => b.addEventListener('click', () => { state.cat = b.dataset.c; $$('.chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }));
 }
 
 // ---------- Recipe page ----------
 async function recipeView(id, { shared = false } = {}) {
-  const r = await store.getRecipe(id);
+  const r = shared ? await store.getSharedLinkRecipe(id) : await store.getRecipe(id);
   if (!r) {
-    view.innerHTML = `<div class="empty">${shared ? 'This recipe isn’t on this device yet. Shared links will open for anyone once family sync is set up.' : 'Recipe not found.'}<br><a class="btn" href="#/">Back to recipes</a></div>`;
+    view.innerHTML = `<div class="empty">${shared && !store.cloud.configured ? 'This recipe isn’t on this device.' : 'Recipe not found.'}<br><a class="btn" href="#/">Back to recipes</a></div>`;
     return;
   }
-  const events = (await store.listEvents()).filter(ev => (ev.items || []).some(i => i.recipeId === id));
+  const readOnly = shared || !!r.shared;
+  const showUsed = !r.public;
+  const events = showUsed ? (await store.listEventsForRecipe(r)).filter(ev => (ev.items || []).some(i => i.recipeId === id)) : [];
   const factor = state.scale[id] ?? 1;
 
   const ingHtml = () => {
@@ -177,7 +191,8 @@ async function recipeView(id, { shared = false } = {}) {
 
   const presets = [0.5, 1, 1.5, 2, 3];
   view.innerHTML = `
-    <header class="top"><a class="back" href="#/">‹ Recipes</a>${shared ? '' : `<a class="btn small ghost" href="#/edit/${encodeURIComponent(id)}">Edit</a>`}</header>
+    <header class="top">${r.public && !store.cloud.session.household ? '<span class="brand-sm">Fork</span>' : '<a class="back" href="#/">‹ Recipes</a>'}${readOnly ? '' : `<a class="btn small ghost" href="#/edit/${encodeURIComponent(id)}">Edit</a>`}</header>
+    ${r.shared && r.householdName ? `<div class="sub" style="margin:0 0 8px">From the <b>${h(r.householdName)}</b> cookbook</div>` : ''}
     ${r.images?.length ? `<div class="photos">${r.images.map((src, i) => `<img src="${src}" data-i="${i}" alt="Original card ${i + 1}">`).join('')}</div>` : ''}
     <h2 class="title">${h(r.title)}</h2>
     <div>${(r.categories || []).map(c => `<span class="tag">${h(c)}</span>`).join('')}</div>
@@ -197,13 +212,15 @@ async function recipeView(id, { shared = false } = {}) {
     ${r.notes ? `<div class="section"><h4>Notes</h4><div class="note">${h(r.notes)}</div></div>` : ''}
     ${sourceLine(r) ? `<p class="source">${sourceLine(r)}</p>` : ''}
 
-    ${shared ? '' : `
+    ${!showUsed || (r.shared && !events.length) ? '' : `
     <div class="section"><h4>Used at</h4>
       ${events.length ? events.map(ev => {
         const it = ev.items.find(i => i.recipeId === id);
         return `<a class="used" href="#/event/${encodeURIComponent(ev.id)}"><b>${h(ev.name)}</b> · ${h(fmtDate(ev.date))}${it.scale && it.scale !== 1 ? ` · ${fmt(it.scale)}× batch` : ''}${it.notes ? `<div class="note">${h(it.notes)}</div>` : ''}</a>`;
       }).join('') : '<div class="hint">Not logged at any events yet.</div>'}
-    </div>
+    </div>`}
+    ${r.shared && !r.public ? `<div class="actions"><button class="btn" id="copy">📥 Copy to our cookbook</button><button class="btn plain" id="share">🔗 Share / QR</button></div>` : ''}
+    ${readOnly ? '' : `
     <div class="actions">
       <button class="btn" id="addev">📅 Add to event</button>
       <button class="btn plain" id="share">🔗 Share / QR</button>
@@ -222,7 +239,15 @@ async function recipeView(id, { shared = false } = {}) {
   $('#custom').addEventListener('input', e => { const v = parseFloat(e.target.value); if (v > 0) setFactor(v); });
   $('#wt').addEventListener('change', e => { state.weights = e.target.checked; $('#ings').innerHTML = ingHtml(); });
   $$('.photos img').forEach(img => img.addEventListener('click', () => viewImage(img.src)));
-  if (shared) return;
+  $('#copy')?.addEventListener('click', async () => {
+    const b = $('#copy'); b.disabled = true; b.textContent = 'Copying…';
+    const { id: _id, householdId, householdName, shared: _s, ...rest } = r;
+    const copy = await store.saveRecipe({ ...rest, id: null, source: { ...(r.source || {}), copiedFrom: householdName } });
+    toast('Copied to your cookbook');
+    location.hash = `#/recipe/${encodeURIComponent(copy.id)}`;
+  });
+  if (shared || !$('#share')) return;
+  if (r.shared) { bindShare(); return; }
 
   $('#del').addEventListener('click', async () => {
     if (!confirm(`Delete “${r.title}”? This also removes it from any events.`)) return;
@@ -231,12 +256,13 @@ async function recipeView(id, { shared = false } = {}) {
     location.hash = '#/';
   });
 
-  $('#share').addEventListener('click', () => {
+  bindShare();
+  function bindShare() { $('#share').addEventListener('click', () => {
     const url = shareUrl(id);
     openDialog(`
       <h3>Share “${h(r.title)}”</h3>
       <div class="qr">${qrSvg(url)}</div>
-      <p class="hint">Scan with a phone camera to open this recipe. Until family sync is set up, links only open on devices that already have the recipe.</p>
+      <p class="hint">${store.cloud.configured ? 'Anyone who scans this or opens the link can see this recipe — no account needed.' : 'Until family sync is set up, links only open on devices that already have the recipe.'}</p>
       <div class="row">
         ${navigator.share ? '<button class="btn" id="nshare">Share…</button>' : ''}
         <button class="btn plain" id="copy">Copy link</button>
@@ -245,7 +271,7 @@ async function recipeView(id, { shared = false } = {}) {
       d.querySelector('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link:', url); } });
       d.querySelector('#nshare')?.addEventListener('click', () => navigator.share({ title: r.title, url }).catch(() => {}));
     });
-  });
+  }); }
 
   $('#addev').addEventListener('click', async () => {
     const all = await store.listEvents();
@@ -545,7 +571,7 @@ async function eventView(id) {
 
 // ---------- Print ----------
 async function printView(id) {
-  const r = await store.getRecipe(id);
+  const r = (await store.getRecipe(id)) || (await store.getSharedLinkRecipe(id));
   if (!r) { view.innerHTML = '<div class="empty">Recipe not found.</div>'; return; }
   const f = state.scale[id] ?? 1;
   const ings = (r.ingredients || []).map(line => {
@@ -576,33 +602,75 @@ async function printView(id) {
 
 // ---------- More ----------
 async function moreView() {
+  const cloudOn = store.isCloud();
+  const c = store.cloud;
   const [recipes, events] = await Promise.all([store.listRecipes(), store.listEvents()]);
-  const samples = recipes.filter(r => r.sample).length + events.filter(e => e.sample).length;
+  const localData = cloudOn ? await store.local.exportAll() : null;
+  const localMine = localData ? localData.recipes.filter(r => !r.sample).length : 0;
+  const samples = cloudOn ? 0 : recipes.filter(r => r.sample).length + events.filter(e => e.sample).length;
+  const fam = cloudOn ? await c.familyInfo() : null;
+  const isOwner = c.session.member?.role === 'owner';
+
   view.innerHTML = `
     <header class="top"><h1>More</h1></header>
+    ${cloudOn ? `
+    <div class="section"><h4>${h(c.session.household.name)}</h4>
+      <div>${recipes.length} recipes · ${events.length} events</div>
+      <div class="hint">Signed in as ${h(c.myName() || c.session.user.email)} (${h(c.session.user.email)})</div>
+      <label class="f">Family members</label>
+      ${fam.members.map(m => `<div>${h(m.display_name || 'Member')}${m.role === 'owner' ? ' <span class="tag">owner</span>' : ''}</div>`).join('')}
+      <label class="f">Invite code</label>
+      <div class="row"><span class="code">${h(fam.inviteCode)}</span>
+        <button class="btn plain small" id="cpinv">Copy</button>
+        ${isOwner ? '<button class="btn ghost small" id="newinv">New code</button>' : ''}</div>
+      <div class="hint">Family members create an account in Fork, then enter this code to join. Anyone with it can add and edit your recipes, so only give it to family.</div>
+    </div>
+
+    <div class="section"><h4>Share with other families</h4>
+      <div>Our family code: <span class="code">${h(fam.shareCode)}</span> <button class="btn plain small" id="cpshare">Copy</button></div>
+      <div class="hint">Give this to another family so they can share <i>their</i> cookbook with you. It doesn’t let them see yours.</div>
+      <label class="f">Share our cookbook with a family</label>
+      <div class="row"><input type="text" id="their" placeholder="Their family code" style="flex:1;text-transform:uppercase" maxlength="6" autocapitalize="characters">
+        <button class="btn small" id="doshare">Share</button></div>
+      <label class="toggle"><input type="checkbox" id="withnotes"> Include our event notes</label>
+      ${fam.outgoing.length ? `<label class="f">We share with</label>${fam.outgoing.map(s => `
+        <div class="row sharerow"><b>${h(s.to?.name || 'Family')}</b>
+          <label class="toggle" style="margin:0"><input type="checkbox" data-notes="${h(s.to_household)}" ${s.include_notes ? 'checked' : ''}> event notes</label>
+          <button class="btn danger small" data-unshare="${h(s.to_household)}">Stop</button></div>`).join('')}` : ''}
+      ${fam.incoming.length ? `<label class="f">Shared with us</label>${fam.incoming.map(s => `
+        <div class="row sharerow"><b>${h(s.from?.name || 'Family')}</b>${s.include_notes ? ' <span class="tag">with event notes</span>' : ''}
+          <button class="btn danger small" data-hide="${h(s.from_household)}">Remove</button></div>`).join('')}` : ''}
+    </div>
+
+    ${localMine ? `<div class="section"><h4>Recipes on this phone</h4>
+      <div>${localMine} recipe${localMine === 1 ? '' : 's'} saved on this phone before family sync.</div>
+      <button class="btn small" id="migrate" style="margin-top:8px">Move them into ${h(c.session.household.name)}</button>
+      <div class="hint" id="migstat"></div></div>` : ''}
+
+    <div class="section"><h4>Photo storage</h4>
+      <div id="gauge" class="hint">Checking…</div>
+    </div>
+    ` : `
     <div class="section"><h4>Your recipe box</h4>
       <div>${recipes.length} recipes · ${events.length} events</div>
-      <div class="hint">Stored on this device for now.</div>
-    </div>
-    <div class="section"><h4>Setup</h4>
-      <div>☐ Family sync &amp; sign-in <span class="hint">— coming next</span></div>
-      <div>☐ Automatic card reading <span class="hint">— coming next</span></div>
-      <div>☐ Import from a link <span class="hint">— coming next</span></div>
-      <div>☐ Households &amp; sharing cookbooks <span class="hint">— coming next</span></div>
-    </div>
+      <div class="hint">Stored on this device only.</div>
+    </div>`}
+
     <div class="section"><h4>Backup</h4>
       <div class="row">
         <button class="btn plain small" id="exp">Download backup</button>
-        <label class="btn plain small"><input type="file" id="imp" accept="application/json,.json" hidden>Restore backup</label>
+        ${cloudOn ? '' : '<label class="btn plain small"><input type="file" id="imp" accept="application/json,.json" hidden>Restore backup</label>'}
       </div>
-      <div class="hint">Backups include card photos. Useful for moving recipes into family sync later.</div>
+      <div class="hint">A copy of every recipe and event as a file${cloudOn ? ' (photos stay linked online)' : ', including card photos'}.</div>
     </div>
     ${samples ? `<div class="section"><h4>Sample content</h4><button class="btn danger small" id="nosamp">Remove sample recipes &amp; event</button></div>` : ''}
     <div class="section"><h4>Add Fork to your Home Screen</h4>
-      <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”</div>
+      <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
-    <p class="hint" style="text-align:center">Fork · version 0.1</p>`;
+    ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
+    <p class="hint" style="text-align:center">Fork · version 0.2</p>`;
 
+  const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
     const data = await store.exportAll();
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
@@ -612,22 +680,115 @@ async function moreView() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
-  $('#imp').addEventListener('change', async e => {
+  $('#imp')?.addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      const res = await store.importAll(JSON.parse(await file.text()));
+      const res = await store.local.importAll(JSON.parse(await file.text()));
       toast(`Restored ${res.recipes} recipes and ${res.events} events`);
       render();
     } catch (err) { alert(err.message); }
   });
   $('#nosamp')?.addEventListener('click', async () => {
     if (!confirm('Remove the sample recipes and sample event?')) return;
-    await store.removeSamples();
+    await store.local.removeSamples();
     toast('Samples removed');
     render();
   });
+  if (!cloudOn) return;
+
+  $('#cpinv').addEventListener('click', () => copy(fam.inviteCode));
+  $('#cpshare').addEventListener('click', () => copy(fam.shareCode));
+  $('#newinv')?.addEventListener('click', async () => {
+    if (!confirm('Make a new invite code? The old one stops working. People already in the family stay.')) return;
+    await c.newInviteCode();
+    render();
+  });
+  $('#doshare').addEventListener('click', async () => {
+    const code = $('#their').value.trim();
+    if (!code) return;
+    try { const name = await c.shareWith(code, $('#withnotes').checked); toast(`Now sharing with ${name}`); render(); }
+    catch (err) { alert(err.message); }
+  });
+  $$('[data-notes]').forEach(cb => cb.addEventListener('change', async () => { await c.setShareNotes(cb.dataset.notes, cb.checked); toast('Saved'); }));
+  $$('[data-unshare]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Stop sharing your cookbook with this family?')) return;
+    await c.removeShare(c.session.household.id, b.dataset.unshare); render();
+  }));
+  $$('[data-hide]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Remove this family’s cookbook from yours? They would need to share it again.')) return;
+    await c.removeShare(b.dataset.hide, c.session.household.id); render();
+  }));
+  $('#migrate')?.addEventListener('click', async () => {
+    const b = $('#migrate'); b.disabled = true;
+    try {
+      const res = await c.importFromDevice(localData, (n, t) => { $('#migstat').textContent = `Moving ${n} of ${t}…`; });
+      await store.local.clearAll();
+      toast(`Moved ${res.recipes} recipes and ${res.events} events`);
+      render();
+    } catch (err) { b.disabled = false; alert('Stopped: ' + err.message + '\nNothing on this phone was deleted. Try again.'); }
+  });
+  $('#signout').addEventListener('click', async () => { await c.signOut(); location.hash = '#/'; render(); });
+  c.photoStorageMb().then(mb => {
+    const pct = Math.min(100, (mb / 1024) * 100);
+    $('#gauge').innerHTML = `<div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>${mb} MB of 1,024 MB free-plan photo storage used (all families).`;
+  }).catch(() => { $('#gauge').textContent = 'Not available.'; });
+}
+
+// ---------- Sign in / family setup ----------
+function authView() {
+  let mode = 'signin';
+  const draw = () => {
+    view.innerHTML = `
+      <div class="welcome">
+        <img src="icons/icon-192.png" alt="" width="88" height="88">
+        <h1 class="brand">Fork</h1>
+        <p class="sub">The family recipe box.</p>
+      </div>
+      <div class="seg"><button data-m="signin" class="${mode === 'signin' ? 'on' : ''}">Sign in</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Create account</button></div>
+      <form id="auth">
+        ${mode === 'signup' ? '<label class="f">Your name</label><input type="text" id="name" autocomplete="name" required placeholder="Mark">' : ''}
+        <label class="f">Email</label><input type="email" id="email" autocomplete="email" required inputmode="email" autocapitalize="off">
+        <label class="f">Password</label><input type="password" id="pw" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" required minlength="6">
+        ${mode === 'signup' ? '<div class="hint">At least 6 characters.</div>' : '<div class="hint">Forgot your password? Ask whoever set up Fork for your family to reset it.</div>'}
+        <button class="btn wide" style="margin-top:16px" type="submit">${mode === 'signup' ? 'Create account' : 'Sign in'}</button>
+        <div class="hint" id="err" style="color:#a22"></div>
+      </form>`;
+    $$('.seg button').forEach(b => b.addEventListener('click', () => { mode = b.dataset.m; draw(); }));
+    $('#auth').addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = $('#auth button[type=submit]'); btn.disabled = true;
+      try {
+        if (mode === 'signup') await store.cloud.signUp($('#email').value.trim(), $('#pw').value, $('#name').value.trim());
+        else await store.cloud.signIn($('#email').value.trim(), $('#pw').value);
+        render();
+      } catch (err) { $('#err').textContent = err.message; btn.disabled = false; }
+    });
+  };
+  draw();
+}
+
+function householdView() {
+  const c = store.cloud;
+  view.innerHTML = `
+    <div class="welcome"><h1 class="brand">Welcome${c.myName() ? ', ' + h(c.myName()) : ''}!</h1>
+      <p class="sub">Join your family’s cookbook, or start a new one.</p></div>
+    <div class="section"><h4>Join with an invite code</h4>
+      <input type="text" id="code" placeholder="6-letter code" maxlength="6" autocapitalize="characters" style="text-transform:uppercase">
+      <button class="btn wide" id="join" style="margin-top:10px">Join</button></div>
+    <div class="section"><h4>Start a new family cookbook</h4>
+      <input type="text" id="hh" placeholder="e.g. Heinig Family">
+      <button class="btn plain wide" id="create" style="margin-top:10px">Create</button></div>
+    <div class="hint" id="err" style="color:#a22"></div>
+    <button class="btn ghost small" id="out" style="margin-top:20px">Sign out</button>`;
+  const go = async fn => { try { await fn(); location.hash = '#/'; render(); } catch (err) { $('#err').textContent = err.message; } };
+  $('#join').addEventListener('click', () => go(() => c.joinHousehold($('#code').value)));
+  $('#create').addEventListener('click', () => { const n = $('#hh').value.trim(); if (!n) return $('#hh').focus(); go(() => c.createHousehold(n)); });
+  $('#out').addEventListener('click', async () => { await c.signOut(); render(); });
 }
 
 // ---------- start ----------
-store.seedIfNew().then(render);
+store.init().then(render).catch(err => {
+  console.error(err);
+  view.innerHTML = `<div class="empty">Fork couldn’t connect: ${h(err.message)}<br><button class="btn" onclick="location.reload()">Try again</button></div>`;
+});
