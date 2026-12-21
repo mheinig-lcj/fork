@@ -4,7 +4,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 
 **Live app:** https://mheinig-lcj.github.io/fork/
 
-## What works now (v0.2)
+## What works now (v0.3)
 
 - **Recipes** — search by name, ingredient, category, event name or date; filter by category.
 - **Scan** — take photos of the front/back of a card (compressed to ~300 KB each). The photo stays with the recipe so the original handwriting is never lost.
@@ -26,8 +26,7 @@ Without Supabase values Fork runs on a single device (IndexedDB) with sample rec
 
 ## Coming next
 
-1. **Automatic card reading** — a small Cloudflare Worker sends card photos to Claude to read handwriting and typed cards.
-2. **Import from a link** — reads the recipe data most sites publish; keeps the URL, site and author.
+- Card reading and link import run in the Supabase Edge Function `supabase/functions/read-card` (needs the `ANTHROPIC_API_KEY` secret; JWT verification off — the function checks the signed-in family member itself).
 
 ## Project layout
 

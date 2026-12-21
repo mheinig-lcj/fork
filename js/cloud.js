@@ -213,3 +213,18 @@ export async function exportAll() {
   const [recipes, events] = await Promise.all([listRecipes(), listEvents()]);
   return { app: 'fork', version: 1, exportedAt: new Date().toISOString(), household: session.household.name, recipes, events };
 }
+
+// ---------- Card reading & link import (Edge Function "read-card") ----------
+async function callReader(body) {
+  const { data, error } = await sb.functions.invoke('read-card', { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); msg = j.error || msg; } catch { /* keep message */ }
+    if (/not found|404/i.test(msg)) msg = 'The card reader isn’t installed in Supabase yet.';
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+export const readCard = (images, categories) => callReader({ images, categories });
+export const importUrl = (url, categories) => callReader({ url, categories });

@@ -7,7 +7,7 @@ const dlg = document.getElementById('dlg');
 const CATEGORY_SUGGESTIONS = ['Appetizers', 'Breads', 'Breakfast', 'Soups', 'Salads', 'Sides', 'Main Dishes', 'Casseroles', 'Desserts', 'Cookies', 'Cakes', 'Pies', 'Bars', 'Candy', 'Drinks', 'Holidays', 'Parties'];
 
 // Small UI state kept between screens.
-const state = { q: '', cat: 'All', scale: {}, weights: false, pendingImages: [], pendingSource: null, evq: '', evFrom: '', evTo: '', box: 'ours' };
+const state = { q: '', cat: 'All', scale: {}, weights: false, pendingImages: [], pendingSource: null, pendingDraft: null, evq: '', evFrom: '', evTo: '', box: 'ours' };
 
 // ---------- helpers ----------
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,6 +72,11 @@ function baseSource(r, s) {
   }
   if (s.from) return `From ${h(s.from)}${s.type === 'card' && !/card/i.test(s.from) ? '’s recipe card' : ''}`;
   return '';
+}
+
+async function knownCategories() {
+  const all = await store.listRecipes();
+  return [...new Set([...CATEGORY_SUGGESTIONS, ...all.flatMap(x => x.categories || [])])];
 }
 
 // ---------- router ----------
@@ -307,10 +312,17 @@ async function editView(id) {
   const all = await store.listRecipes();
   let r = id ? await store.getRecipe(id) : null;
   if (id && !r) { view.innerHTML = '<div class="empty">Recipe not found.</div>'; return; }
+  let draftNote = '';
   if (!r) {
-    r = { title: '', categories: [], yield: '', ingredients: [], steps: [], notes: '', images: state.pendingImages.slice(), source: state.pendingSource || (state.pendingImages.length ? { type: 'card', from: '' } : { type: 'card', from: '' }) };
+    const d = state.pendingDraft;
+    r = { title: '', categories: [], yield: '', ingredients: [], steps: [], notes: '', images: state.pendingImages.slice(), source: state.pendingSource || { type: 'card', from: '' } };
+    if (d) {
+      r = { ...r, title: d.title || '', categories: d.categories || [], yield: d.yield || '', ingredients: d.ingredients || [], steps: d.steps || [], notes: d.notes || '', source: { ...r.source, ...(d.source || {}) } };
+      draftNote = `<div class="notice">✨ Filled in automatically — check it against ${r.images.length ? 'the photo' : 'the original'} before saving.${d.unclear?.length ? ` Couldn’t read clearly: <b>${d.unclear.map(h).join(', ')}</b> (marked [?]).` : ''}</div>`;
+    }
     state.pendingImages = [];
     state.pendingSource = null;
+    state.pendingDraft = null;
   }
   let images = (r.images || []).slice();
   const knownCats = [...new Set([...CATEGORY_SUGGESTIONS, ...all.flatMap(x => x.categories || [])])].sort();
@@ -319,6 +331,7 @@ async function editView(id) {
   view.innerHTML = `
     <header class="top"><a class="back" href="${id ? `#/recipe/${encodeURIComponent(id)}` : '#/'}">‹ Cancel</a><button class="btn small" id="save">Save</button></header>
     <h2 class="title">${id ? 'Edit recipe' : 'New recipe'}</h2>
+    ${draftNote}
 
     <div id="shots" class="shots"></div>
     <label class="btn plain small"><input type="file" id="addimg" accept="image/*" hidden multiple>📷 Add card photo</label>
@@ -417,11 +430,26 @@ async function scanView() {
   const draw = () => {
     $('#shots').innerHTML = shots.map((s, i) => `<div class="shot"><img src="${s}" alt="Card photo ${i + 1}"><button data-i="${i}" aria-label="Remove">✕</button></div>`).join('');
     $$('#shots button').forEach(b => b.addEventListener('click', () => { shots.splice(+b.dataset.i, 1); state.pendingImages = shots.slice(); draw(); }));
+    const canRead = store.isCloud();
     $('#next').innerHTML = shots.length ? `
-      <div class="notice">✨ <b>Automatic card reading</b> turns on after the setup step (it uses Claude to read handwriting). For now, type the recipe in — the photo stays attached so you can read it while you type.</div>
-      <button class="btn wide" disabled>Read card automatically</button>
-      <button class="btn wide plain" id="type" style="margin-top:10px">Type it in →</button>` : '';
+      ${canRead ? '' : '<div class="notice">Automatic reading works once you’re signed in to a family cookbook. For now you can type the recipe in yourself — the photo stays on screen while you type.</div>'}
+      <button class="btn wide" id="read" ${canRead ? '' : 'disabled'}>✨ Read card</button>
+      <div class="hint" id="readstat" style="text-align:center;margin-top:6px"></div>
+      <button class="btn wide plain" id="type" style="margin-top:10px">Type it in myself →</button>` : '';
     $('#type')?.addEventListener('click', () => { state.pendingImages = shots.slice(); location.hash = '#/new'; });
+    $('#read')?.addEventListener('click', async () => {
+      const b = $('#read'); b.disabled = true; b.textContent = 'Reading card…';
+      $('#readstat').textContent = 'This usually takes 10–20 seconds.';
+      try {
+        const cats = await knownCategories();
+        state.pendingDraft = await store.cloud.readCard(shots, cats);
+        state.pendingImages = shots.slice();
+        location.hash = '#/new';
+      } catch (err) {
+        b.disabled = false; b.textContent = '✨ Try again';
+        $('#readstat').innerHTML = `<span style="color:#a22">${h(err.message)}</span>`;
+      }
+    });
   };
   const add = async files => {
     for (const f of files) shots.push(await compressImage(f));
@@ -440,14 +468,25 @@ async function importView() {
     <h2 class="title">Add from a link</h2>
     <p class="sub">Paste a recipe page’s address. Fork keeps the link, site and author with the recipe.</p>
     <input type="url" id="url" placeholder="https://www.example.com/best-chili" inputmode="url">
-    <div class="notice">✨ <b>Automatic import</b> turns on after the setup step. For now Fork saves the source details and you add the recipe text.</div>
-    <button class="btn wide" id="go">Continue →</button>`;
-  $('#go').addEventListener('click', () => {
+    ${store.isCloud() ? '' : '<div class="notice">Automatic import works once you’re signed in to a family cookbook. For now Fork saves the link details and you add the recipe text.</div>'}
+    <button class="btn wide" id="go">${store.isCloud() ? '✨ Import recipe' : 'Continue →'}</button>
+    <div class="hint" id="stat" style="text-align:center;margin-top:6px"></div>`;
+  $('#go').addEventListener('click', async () => {
     const url = $('#url').value.trim();
     let site = '';
     try { site = new URL(url).hostname.replace(/^www\./, ''); } catch { toast('That doesn’t look like a web address'); return; }
     state.pendingSource = { type: 'url', url, site, author: '' };
     state.pendingImages = [];
+    if (store.isCloud()) {
+      const b = $('#go'); b.disabled = true; b.textContent = 'Importing…';
+      try {
+        state.pendingDraft = await store.cloud.importUrl(url, await knownCategories());
+      } catch (err) {
+        b.disabled = false; b.textContent = '✨ Try again';
+        $('#stat').innerHTML = `<span style="color:#a22">${h(err.message)}</span> <a href="#/new">Type it in instead</a>`;
+        return;
+      }
+    }
     location.hash = '#/new';
   });
 }
@@ -668,7 +707,7 @@ async function moreView() {
       <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
     ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
-    <p class="hint" style="text-align:center">Fork · version 0.2</p>`;
+    <p class="hint" style="text-align:center">Fork · version 0.3</p>`;
 
   const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
