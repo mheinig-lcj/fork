@@ -57,7 +57,8 @@ const TOOL = {
   },
 };
 
-async function claude(system: string, content: unknown[]) {
+async function claude(baseSystem: string, content: unknown[]) {
+  const system = `${baseSystem}\nAlways answer by calling the save_recipe tool exactly once.`;
   const key = Deno.env.get('ANTHROPIC_API_KEY');
   if (!key) throw new Error('Card reading isn’t set up: add the ANTHROPIC_API_KEY secret in Supabase.');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -68,14 +69,20 @@ async function claude(system: string, content: unknown[]) {
       max_tokens: 4000,
       system,
       tools: [TOOL],
-      tool_choice: { type: 'tool', name: 'save_recipe' },
+      tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content }],
     }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error?.message || `Claude request failed (${r.status})`);
-  const out = j.content?.find((c: { type: string }) => c.type === 'tool_use')?.input;
-  if (!out) throw new Error('Could not read a recipe.');
+  let out = j.content?.find((c: { type: string }) => c.type === 'tool_use')?.input;
+  if (!out) {
+    // Fall back to JSON written as text.
+    const text = (j.content || []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
+    const m = text.match(/\{[\s\S]*\}/);
+    try { out = m ? JSON.parse(m[0]) : null; } catch { out = null; }
+  }
+  if (!out) throw new Error('Could not read a recipe from that. Try a clearer photo, or type it in.');
   if (out.is_recipe === false) throw new Error('No recipe found there.');
   return out;
 }
