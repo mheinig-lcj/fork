@@ -1,6 +1,6 @@
-import * as store from './store.js';
-import { scaleLine, scaleYield, fmt } from './scale.js';
-import { compressImage } from './images.js';
+import * as store from './store.js?v=0.3.1';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.3.1';
+import { compressImage } from './images.js?v=0.3.1';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');

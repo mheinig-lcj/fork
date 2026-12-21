@@ -1,8 +1,8 @@
 // Chooses where recipes live: family sync (Supabase) when it's set up and the
 // person is signed in to a family cookbook, otherwise this device only.
 
-import * as local from './local.js';
-import * as cloud from './cloud.js';
+import * as local from './local.js?v=0.3.1';
+import * as cloud from './cloud.js?v=0.3.1';
 
 export { cloud, local };
 export const isCloud = () => cloud.configured && !!cloud.session.household;
