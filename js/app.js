@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.4.0';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.4.0';
-import { compressImage } from './images.js?v=0.4.0';
+import * as store from './store.js?v=0.5.0';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.5.0';
+import { compressImage } from './images.js?v=0.5.0';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -91,6 +91,10 @@ const routes = [
   [/^#\/scan$/, scanView],
   [/^#\/import$/, importView],
   [/^#\/events$/, eventsView],
+  [/^#\/event\/([^/]+)\/menu$/, id => eventMenuView(decodeURIComponent(id))],
+  [/^#\/em\/(.+)$/, id => eventMenuView(decodeURIComponent(id), { pub: true })],
+  [/^#\/menu$/, () => cookbookMenuView()],
+  [/^#\/m\/(.+)$/, id => cookbookMenuView(decodeURIComponent(id))],
   [/^#\/event\/(.+)$/, id => eventView(decodeURIComponent(id))],
   [/^#\/print\/(.+)$/, id => printView(decodeURIComponent(id))],
   [/^#\/more$/, moreView],
@@ -101,8 +105,12 @@ async function render() {
   const tab = hash.startsWith('#/scan') || hash.startsWith('#/import') ? 'scan' : hash.startsWith('#/event') ? 'events' : hash.startsWith('#/more') ? 'more' : 'recipes';
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = store.cloud;
-  const gated = c.configured && !hash.startsWith('#/r/') && (!c.session.user || !c.session.household);
-  document.getElementById('tabs').hidden = gated || (hash.startsWith('#/r/') && c.configured && !c.session.household);
+  const isPublic = /^#\/(r|m|em)\//.test(hash);
+  clearInterval(state.menuTimer);
+  if (!/menu$|^#\/(m|em)\//.test(hash)) document.body.classList.remove('display');
+  document.getElementById('pagesize').textContent = '';
+  const gated = c.configured && !isPublic && (!c.session.user || !c.session.household);
+  document.getElementById('tabs').hidden = gated || (isPublic && c.configured && !c.session.household);
   if (gated) return c.session.user ? householdView() : authView();
   for (const [re, fn] of routes) {
     const m = hash.match(re);
@@ -124,7 +132,7 @@ async function listView() {
   if (state.cat !== 'All' && !cats.includes(state.cat)) state.cat = 'All';
 
   view.innerHTML = `
-    <header class="top"><h1 class="brand">Fork</h1><a class="btn small" href="#/new">+ New</a></header>
+    <header class="top"><h1 class="brand">Fork</h1><div class="row"><a class="btn small plain" href="#/menu">📜 Menu</a><a class="btn small" href="#/new">+ New</a></div></header>
     ${sharedList.length ? `<div class="seg"><button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">Our recipes</button><button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">Shared with us</button></div>` : ''}
     <input id="q" type="search" placeholder="Search recipes, ingredients, events, dates…" value="${h(state.q)}" autocomplete="off">
     <div class="chips">${['All', ...cats].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-c="${h(c)}">${h(c)}</button>`).join('')}</div>
@@ -581,6 +589,7 @@ async function eventView(id) {
     <header class="top"><a class="back" href="#/events">‹ Events</a>${ro ? '' : '<button class="btn small ghost" id="edit">Edit</button>'}</header>
     <h2 class="title">${h(ev.name)}</h2>
     <div class="yield">${h(fmtDate(ev.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</div>
+    <a class="btn plain small" href="#/event/${encodeURIComponent(id)}/menu" style="margin:6px 0 4px">📜 Menu card</a>
     <div class="section"><h4>Event notes</h4><textarea id="evnotes" ${ro ? 'readonly' : ''} placeholder="Guest count, what worked, what to change…">${h(ev.notes)}</textarea></div>
     <div class="section"><h4>Recipes made</h4>
       ${(ev.items || []).length ? ev.items.map((it, i) => {
@@ -662,6 +671,7 @@ async function printView(id) {
       ${r.notes ? `<div class="foot">${h(r.notes)}</div>` : ''}
       <div class="foot">${sourceLine(r).replace(/<[^>]+>/g, '')}</div>
     </div>`;
+  document.getElementById('pagesize').textContent = '@page { size: 6in 4in; margin: 0; }';
   $('#print').addEventListener('click', () => window.print());
 }
 
@@ -743,7 +753,7 @@ async function moreView() {
       <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
     ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
-    <p class="hint" style="text-align:center">Fork · version 0.4</p>`;
+    <p class="hint" style="text-align:center">Fork · version 0.5</p>`;
 
   const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
@@ -865,6 +875,150 @@ function householdView() {
   $('#join').addEventListener('click', () => go(() => c.joinHousehold($('#code').value)));
   $('#create').addEventListener('click', () => { const n = $('#hh').value.trim(); if (!n) return $('#hh').focus(); go(() => c.createHousehold(n)); });
   $('#out').addEventListener('click', async () => { await c.signOut(); render(); });
+}
+
+// ---------- Menus ----------
+const CAT_ORDER = ['Appetizers', 'Soups', 'Salads', 'Breads', 'Breakfast', 'Main Dishes', 'Casseroles', 'Sides', 'Desserts', 'Cakes', 'Pies', 'Cookies', 'Bars', 'Candy', 'Drinks', 'Holidays', 'Parties'];
+const MENU_OTHER = 'From Our Kitchen';
+const MENU_REFRESH_MS = 60000;
+
+// One section per category; a recipe appears once, under its first category in menu order.
+function menuGroups(recipes, keepOrder = false) {
+  const groups = new Map();
+  for (const r of recipes) {
+    const cats = r.categories || [];
+    const cat = CAT_ORDER.find(c => cats.includes(c)) || cats[0] || MENU_OTHER;
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(r);
+  }
+  const rank = c => { const i = CAT_ORDER.indexOf(c); return i >= 0 ? i : c === MENU_OTHER ? 999 : 500; };
+  return [...groups.entries()]
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
+    .map(([cat, rs]) => [cat, keepOrder ? rs : rs.slice().sort((a, b) => a.title.localeCompare(b.title))]);
+}
+
+function menuCard({ kicker, title, sub, recipes, keepOrder, linkFor, qrUrl, qrLabel, empty }) {
+  const groups = menuGroups(recipes, keepOrder);
+  return `
+    <article class="menu">
+      ${kicker ? `<div class="mk">${h(kicker)}</div>` : ''}
+      <h1>${h(title)}</h1>
+      ${sub ? `<div class="msub">${h(sub)}</div>` : ''}
+      <div class="orn">✦ ✦ ✦</div>
+      ${groups.length ? groups.map(([cat, rs]) => `
+        <section>
+          <h2>${h(cat)}</h2>
+          ${rs.map(r => `<a class="dish" href="${linkFor(r)}"><span class="dn">${h(r.title)}</span><span class="lead"></span><span class="dy">${h(r.yield || '')}</span></a>`).join('')}
+        </section>`).join('') : `<p class="hint">${h(empty)}</p>`}
+      ${qrUrl ? `<div class="mqr">${qrSvg(qrUrl)}<div>${h(qrLabel)}</div></div>` : ''}
+      <div class="mfoot">Fork · updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
+    </article>`;
+}
+
+function menuTools({ shareUrl, shareTitle, extra = '' }) {
+  return `
+    <div class="menutools noprint">
+      ${extra}
+      <div class="row">
+        ${shareUrl ? '<button class="btn small plain" id="mshare">🔗 Share / QR</button>' : ''}
+        <button class="btn small plain" id="mprint">🖨 Print</button>
+        <button class="btn small plain" id="mdisplay">${document.body.classList.contains('display') ? '✕ Exit display' : '📺 Display mode'}</button>
+      </div>
+    </div>`;
+}
+
+let wakeLock = null;
+function bindMenuTools({ shareUrl, shareTitle, again }) {
+  document.getElementById('pagesize').textContent = '@page { size: letter; margin: 0.5in; }';
+  $('#mprint')?.addEventListener('click', () => window.print());
+  $('#mdisplay')?.addEventListener('click', async () => {
+    const on = document.body.classList.toggle('display');
+    try {
+      if (on) { await document.documentElement.requestFullscreen?.(); wakeLock = await navigator.wakeLock?.request('screen'); }
+      else { if (document.fullscreenElement) await document.exitFullscreen(); await wakeLock?.release(); wakeLock = null; }
+    } catch { /* fullscreen / wake lock not available on this device */ }
+    $('#mdisplay').textContent = on ? '✕ Exit display' : '📺 Display mode';
+  });
+  $('#mshare')?.addEventListener('click', () => {
+    openDialog(`
+      <h3>Share “${h(shareTitle)}”</h3>
+      <div class="qr">${qrSvg(shareUrl)}</div>
+      <p class="hint">Anyone with this link or QR code can see the menu and open the recipes on it. It always shows the latest version.</p>
+      <div class="row">
+        ${navigator.share ? '<button class="btn" id="nshare">Share…</button>' : ''}
+        <button class="btn plain" id="copy">Copy link</button>
+        <button class="btn ghost" data-close>Done</button>
+      </div>`, d => {
+      d.querySelector('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(shareUrl); toast('Link copied'); } catch { prompt('Copy this link:', shareUrl); } });
+      d.querySelector('#nshare')?.addEventListener('click', () => navigator.share({ title: shareTitle, url: shareUrl }).catch(() => {}));
+    });
+  });
+  // Keep the menu current while it's on screen (e.g. on a tablet at a party).
+  const here = location.hash;
+  state.menuTimer = setInterval(() => { if (location.hash === here && !dlg.open) again(); }, MENU_REFRESH_MS);
+}
+
+const appUrl = hash => `${location.origin}${location.pathname}${hash}`;
+
+async function cookbookMenuView(publicHid) {
+  const c = store.cloud;
+  let name, recipes, hid;
+  if (publicHid) {
+    const data = await c.getPublicMenu(publicHid);
+    if (!data) { view.innerHTML = '<div class="empty">This menu isn’t shared right now.</div>'; return; }
+    name = data.name; recipes = data.recipes || []; hid = publicHid;
+  } else {
+    recipes = (await store.listRecipes()).filter(r => r.status !== 'pending');
+    name = store.isCloud() ? c.session.household.name : 'Our Family';
+    hid = store.isCloud() ? c.session.household.id : null;
+  }
+  const isPub = !!publicHid;
+  const linkOn = store.isCloud() && c.session.household?.menu_public;
+  const shareUrl = hid && (isPub || linkOn) ? appUrl(`#/m/${hid}`) : null;
+  const ownerToggle = !isPub && store.isCloud() && c.isOwner()
+    ? `<label class="toggle"><input type="checkbox" id="mpub" ${linkOn ? 'checked' : ''}> Anyone with the link can see this menu</label>` : '';
+  const hint = !isPub && store.isCloud() && !linkOn && !c.isOwner() ? '<div class="hint">The owner can turn on a public link for this menu.</div>' : '';
+
+  view.innerHTML = `
+    ${isPub && !c.session.household ? '' : '<header class="top noprint"><a class="back" href="#/">‹ Recipes</a></header>'}
+    ${menuTools({ shareUrl, shareTitle: `${name} menu`, extra: ownerToggle + hint })}
+    ${menuCard({
+      kicker: 'From the kitchen of', title: name, recipes,
+      linkFor: r => isPub ? `#/r/${encodeURIComponent(r.id)}` : `#/recipe/${encodeURIComponent(r.id)}`,
+      qrUrl: shareUrl, qrLabel: 'Scan for our recipes', empty: 'No recipes yet.',
+    })}`;
+  bindMenuTools({ shareUrl, shareTitle: `${name} menu`, again: () => cookbookMenuView(publicHid) });
+  $('#mpub')?.addEventListener('change', async e => {
+    try { await c.setMenuPublic(e.target.checked); toast(e.target.checked ? 'Menu link is on' : 'Menu link is off'); cookbookMenuView(); }
+    catch (err) { alert(err.message); e.target.checked = !e.target.checked; }
+  });
+}
+
+async function eventMenuView(id, { pub = false } = {}) {
+  let ev, recipes, family;
+  if (pub) {
+    const data = await store.cloud.getPublicEventMenu(id);
+    if (!data) { view.innerHTML = '<div class="empty">This menu wasn’t found.</div>'; return; }
+    ev = { name: data.name, date: data.date || '' }; recipes = data.recipes || []; family = data.household_name;
+  } else {
+    const [e, all] = await Promise.all([store.getEvent(id), store.listRecipes()]);
+    if (!e) { view.innerHTML = '<div class="empty">Event not found.</div>'; return; }
+    const byId = Object.fromEntries(all.map(r => [r.id, r]));
+    ev = e; recipes = (e.items || []).map(i => byId[i.recipeId]).filter(r => r && r.status !== 'pending');
+    family = store.isCloud() ? store.cloud.session.household.name : '';
+  }
+  const shareUrl = store.cloud.configured && (pub || store.isCloud()) ? appUrl(`#/em/${id}`) : null;
+  const sub = [fmtDate(ev.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }), family ? `Hosted by the ${family.replace(/^the\s+/i, '')}` : ''].filter(Boolean).join(' · ');
+
+  view.innerHTML = `
+    ${pub && !store.cloud.session.household ? '' : `<header class="top noprint"><a class="back" href="#/event/${encodeURIComponent(id)}">‹ Event</a></header>`}
+    ${menuTools({ shareUrl, shareTitle: ev.name })}
+    ${menuCard({
+      kicker: 'Menu', title: ev.name, sub, recipes, keepOrder: true,
+      linkFor: r => pub ? `#/r/${encodeURIComponent(r.id)}` : `#/recipe/${encodeURIComponent(r.id)}`,
+      qrUrl: shareUrl, qrLabel: 'Scan for the recipes', empty: 'No dishes added yet.',
+    })}`;
+  bindMenuTools({ shareUrl, shareTitle: ev.name, again: () => eventMenuView(id, { pub }) });
 }
 
 // ---------- start ----------

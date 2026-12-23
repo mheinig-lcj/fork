@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.4.0';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.5.0';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
@@ -26,7 +26,7 @@ export async function init() {
 }
 
 async function loadHousehold() {
-  const rows = check(await sb.from('members').select('household_id, display_name, role, households(id, name, share_code)').eq('user_id', session.user.id).order('created_at'));
+  const rows = check(await sb.from('members').select('household_id, display_name, role, households(id, name, share_code, menu_public)').eq('user_id', session.user.id).order('created_at'));
   const pick = rows.find(r => r.household_id === localStorage.getItem('fork.household')) || rows[0];
   session.member = pick || null;
   session.household = pick ? pick.households : null;
@@ -53,6 +53,21 @@ export async function signIn(email, password) {
 export async function signOut() {
   await sb.auth.signOut();
   session.user = session.household = session.member = null;
+}
+
+// ---------- Menus ----------
+const anonClient = () => sb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+export async function getPublicMenu(hid) {
+  const { data, error } = await anonClient().rpc('get_public_menu', { hid });
+  return error ? null : data;
+}
+export async function getPublicEventMenu(eid) {
+  const { data, error } = await anonClient().rpc('get_public_event_menu', { eid });
+  return error ? null : data;
+}
+export async function setMenuPublic(on) {
+  check(await sb.from('households').update({ menu_public: on }).eq('id', session.household.id));
+  session.household.menu_public = on;
 }
 
 export const canEdit = () => ['owner', 'editor'].includes(session.member?.role);

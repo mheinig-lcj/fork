@@ -144,7 +144,6 @@ dialog h3 { margin: 0 0 10px; font: 700 22px var(--serif); }
 .printbar { max-width: 6in; margin: 0 auto; }
 
 @media print {
-  @page { size: 6in 4in; margin: 0; }
   html, body { background: #fff; }
   .tabs, .printbar, .toast, .noprint { display: none !important; }
   main { padding: 0; max-width: none; }
@@ -173,3 +172,35 @@ dialog h3 { margin: 0 0 10px; font: 700 22px var(--serif); }
 .coderow { gap: 6px; }
 .coderow .btn.small { padding: 5px 10px; }
 .coderow .code { padding: 3px 7px; }
+
+/* v0.5: menus */
+.menutools { display: grid; gap: 8px; margin-bottom: 12px; }
+.menu { max-width: 640px; margin: 0 auto 20px; text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 34px 24px 26px; box-shadow: 0 1px 0 #fff inset, 0 8px 30px #6b4a2a14; }
+.menu .mk { font: italic 15px var(--serif); color: var(--muted); letter-spacing: .04em; }
+.menu h1 { font: 700 36px/1.1 var(--serif); color: var(--red); margin: 6px 0 4px; }
+.menu .msub { color: var(--muted); font-size: 15px; }
+.menu .orn { color: var(--red); letter-spacing: .6em; margin: 14px 0 4px; font-size: 12px; }
+.menu section { margin-top: 22px; }
+.menu h2 { display: flex; align-items: center; gap: 12px; font: 700 13px var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.menu h2::before, .menu h2::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.menu .dish { display: flex; align-items: baseline; gap: 8px; text-decoration: none; color: var(--ink); padding: 7px 2px; text-align: left; }
+.menu .dn { font: 20px/1.25 var(--serif); }
+.menu .lead { flex: 1; border-bottom: 2px dotted #d6c6a6; min-width: 16px; transform: translateY(-5px); }
+.menu .dy { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.menu .dish:hover .dn { color: var(--red); }
+.menu .mqr { margin: 26px auto 0; width: 120px; font-size: 12px; color: var(--muted); }
+.menu .mqr svg { width: 120px; height: 120px; display: block; }
+.menu .mfoot { margin-top: 16px; font-size: 11px; color: #b5a796; }
+body.display .tabs, body.display .menutools .hint, body.display .menutools label, body.display .top { display: none; }
+body.display main { max-width: 1000px; padding-top: 20px; }
+body.display .menu { max-width: 900px; padding: 48px 56px; }
+body.display .menu h1 { font-size: 56px; }
+body.display .menu .dn { font-size: 30px; }
+body.display .menu .dy { font-size: 20px; }
+body.display .menu h2 { font-size: 18px; }
+body.display .menutools { position: fixed; top: calc(env(safe-area-inset-top) + 8px); right: 12px; z-index: 5; opacity: .35; }
+body.display .menutools:hover { opacity: 1; }
+@media print {
+  .menu { box-shadow: none; border: 0; max-width: none; padding: 0; }
+  .menu .mfoot { display: none; }
+}
