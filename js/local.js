@@ -3,7 +3,7 @@
 // Phase 2 swaps this module for a Supabase-backed one with the same API,
 // so the screens don't need to change.
 
-import { SAMPLE_RECIPES, SAMPLE_EVENTS } from './samples.js?v=0.5.1';
+import { SAMPLE_RECIPES, SAMPLE_EVENTS } from './samples.js?v=0.6.0';
 
 const DB_NAME = 'fork';
 const DB_VERSION = 1;

@@ -4,7 +4,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 
 **Live app:** https://mheinig-lcj.github.io/fork/
 
-## What works now (v0.5)
+## What works now (v0.6)
 
 - **Recipes** — search by name, ingredient, category, event name or date; filter by category.
 - **Scan** — take photos of the front/back of a card (compressed to ~300 KB each). The photo stays with the recipe so the original handwriting is never lost.
@@ -14,6 +14,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 - **Share & print** — QR code and link for every recipe; printable 4×6 card with the QR code.
 - **Backup** — download/restore everything as a JSON file.
 
+- **Help & FAQ** — answers for new people, reachable from the sign-in screen and the More tab.
 - **Menus** — a restaurant-style menu of the whole cookbook (grouped by category, optional public link the owner turns on) and a menu card for each event (public by link, dish names only). Both refresh every minute, print on letter paper, and have a full-screen display mode for a tablet.
 - **Roles & approval** — owner, editors (change anything, approve) and contributors (see everything, add recipes that wait for approval, can't change others' recipes). Separate editor and contributor invite codes.
 - **Family sync** (when `js/config.js` has Supabase values) — sign in with email + password, join a family cookbook with an invite code, share your cookbook with other families (recipes, optionally event notes), copy their recipes into yours, and public QR links for any recipe.

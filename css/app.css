@@ -204,3 +204,13 @@ body.display .menutools:hover { opacity: 1; }
   .menu { box-shadow: none; border: 0; max-width: none; padding: 0; }
   .menu .mfoot { display: none; }
 }
+
+/* v0.6: FAQ */
+.faq details { border-top: 1px dashed var(--line); }
+.faq details:first-of-type { border-top: 0; }
+.faq summary { cursor: pointer; padding: 11px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; color: var(--red); font-weight: 700; }
+.faq details[open] summary::after { content: '−'; }
+.faq details p { margin: 0 0 12px; color: #4f443b; }
+.tabs[hidden] { display: none; }

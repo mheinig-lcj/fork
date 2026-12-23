@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.5.1';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.5.1';
-import { compressImage } from './images.js?v=0.5.1';
+import * as store from './store.js?v=0.6.0';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.0';
+import { compressImage } from './images.js?v=0.6.0';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -98,6 +98,7 @@ const routes = [
   [/^#\/event\/(.+)$/, id => eventView(decodeURIComponent(id))],
   [/^#\/print\/(.+)$/, id => printView(decodeURIComponent(id))],
   [/^#\/more$/, moreView],
+  [/^#\/help$/, helpView],
 ];
 
 async function render() {
@@ -105,7 +106,7 @@ async function render() {
   const tab = hash.startsWith('#/scan') || hash.startsWith('#/import') ? 'scan' : hash.startsWith('#/event') ? 'events' : hash.startsWith('#/more') ? 'more' : 'recipes';
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = store.cloud;
-  const isPublic = /^#\/(r|m|em)\//.test(hash);
+  const isPublic = /^#\/(r|m|em)\//.test(hash) || hash === '#/help';
   clearInterval(state.menuTimer);
   if (!/menu$|^#\/(m|em)\//.test(hash)) document.body.classList.remove('display');
   document.getElementById('pagesize').textContent = '';
@@ -687,7 +688,7 @@ async function moreView() {
   const isOwner = c.session.member?.role === 'owner';
 
   view.innerHTML = `
-    <header class="top"><h1>More</h1></header>
+    <header class="top"><h1>More</h1><a class="btn small plain" href="#/help">Help &amp; FAQ</a></header>
     ${cloudOn ? `
     <div class="section"><h4>${h(c.session.household.name)}</h4>
       <div>${recipes.length} recipes · ${events.length} events</div>
@@ -763,7 +764,7 @@ async function moreView() {
       <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
     ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
-    <p class="hint" style="text-align:center">Fork · version 0.5</p>`;
+    <p class="hint" style="text-align:center">Fork · version 0.6</p>`;
 
   const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
@@ -861,7 +862,8 @@ function authView() {
         ${mode === 'signup' ? '<div class="hint">At least 6 characters.</div>' : '<div class="hint">Forgot your password? Ask whoever set up Fork for your family to reset it.</div>'}
         <button class="btn wide" style="margin-top:16px" type="submit">${mode === 'signup' ? 'Create account' : 'Sign in'}</button>
         <div class="hint" id="err" style="color:#a22"></div>
-      </form>`;
+      </form>
+      <p style="text-align:center;margin-top:18px"><a href="#/help">New to Fork? Read the FAQ</a></p>`;
     $$('.seg button').forEach(b => b.addEventListener('click', () => { mode = b.dataset.m; draw(); }));
     $('#auth').addEventListener('submit', async e => {
       e.preventDefault();
@@ -889,7 +891,7 @@ function householdView() {
       <input type="text" id="hh" placeholder="e.g. Heinig Family">
       <button class="btn plain wide" id="create" style="margin-top:10px">Create</button></div>
     <div class="hint" id="err" style="color:#a22"></div>
-    <button class="btn ghost small" id="out" style="margin-top:20px">Sign out</button>`;
+    <div class="row" style="margin-top:20px;justify-content:space-between"><button class="btn ghost small" id="out">Sign out</button><a href="#/help">Help &amp; FAQ</a></div>`;
   const go = async fn => { try { await fn(); location.hash = '#/'; render(); } catch (err) { $('#err').textContent = err.message; } };
   $('#join').addEventListener('click', () => go(() => c.joinHousehold($('#code').value)));
   $('#create').addEventListener('click', () => { const n = $('#hh').value.trim(); if (!n) return $('#hh').focus(); go(() => c.createHousehold(n)); });
@@ -1038,6 +1040,51 @@ async function eventMenuView(id, { pub = false } = {}) {
       qrUrl: shareUrl, qrLabel: 'Scan for the recipes', empty: 'No dishes added yet.',
     })}`;
   bindMenuTools({ shareUrl, shareTitle: ev.name, again: () => eventMenuView(id, { pub }) });
+}
+
+// ---------- Help & FAQ ----------
+const FAQ = [
+  ['Getting started', [
+    ['What is Fork?', 'Fork is our family’s recipe box. It holds old recipe cards that have been scanned in, recipes saved from websites, and notes about what we made for family events.'],
+    ['How do I get in?', 'Tap “Create account” and enter your name, email and a password. Then enter the 6-letter invite code you were sent and tap Join.'],
+    ['Can I put Fork on my Home Screen?', 'Yes. In Safari, tap the Share button, then “Add to Home Screen.” Open it from the new icon and sign in once more. After that it stays signed in.'],
+    ['I forgot my password.', 'Ask the person who runs your cookbook. They’ll reset your account, and then you sign up again with the same email and rejoin with the code. Recipes you added stay in the cookbook.'],
+    ['What do the roles mean?', 'Editors can add, change and delete any recipe or event, and approve new recipes. Contributors can see everything and add recipes, but an editor approves them first. Your role is shown on the More tab.'],
+  ]],
+  ['Recipes', [
+    ['How do I add a recipe?', 'Three ways. Tap Scan, take a photo of a recipe card and tap “Read card,” and Fork fills it in for you. Or tap Scan › “From a link” to bring in a recipe from a website. Or tap “+ New” and type it in. Always check what was filled in against the card before saving.'],
+    ['Why does my recipe say “Waiting for approval”?', 'If you’re a contributor, an editor looks at new recipes before the whole family sees them. Until then only you and the editors can see it, and you can still edit it.'],
+    ['Can I change someone else’s recipe?', 'Only editors can. If you spot a mistake, let one of them know.'],
+    ['How do I make a bigger or smaller batch?', 'Open the recipe and tap ½×, 1.5×, 2× or 3×, or type your own amount in “Other.” Every amount updates. Turn on “Show approximate weights” to see grams and ounces for common baking ingredients.'],
+    ['What does “Doesn’t divide evenly” mean?', 'At that batch size an item like eggs or cans comes out as a fraction, for example 1.5 eggs. Round up or down, or beat the eggs and measure out part of one.'],
+    ['How do I find a recipe?', 'Search on the Recipes screen by name, ingredient, category, event name or date, or tap a category to filter.'],
+  ]],
+  ['Events and menus', [
+    ['What are events?', 'Events record what we made for a get-together: the recipes, how big a batch, and notes like “ran out by 3pm, make 4× next time.” Editors add them; everyone can read them.'],
+    ['How do I find what we made for a party?', 'Search the Recipes screen for the event’s name (like “graduation”) or its date. Or open the Events tab and search, or pick a date range.'],
+    ['What is the Menu?', 'Tap “Menu” at the top of the Recipes screen to see the whole cookbook laid out like a restaurant menu. Each event also has a “Menu card” listing the dishes for that day. Both update by themselves.'],
+  ]],
+  ['Sharing', [
+    ['How do I share a recipe?', 'Open it and tap “Share / QR.” Send the link, or let someone scan the code. They can open that recipe without an account.'],
+    ['Can I print a recipe card?', 'Yes. Open the recipe and tap “Print card.” It’s sized for 4×6 cards, with a QR code in the corner that opens the recipe.'],
+    ['Can I have my own cookbook too?', 'Yes, with the same account. Go to More › Your cookbooks, type a name under “Start a new cookbook,” and tap Create. It’s private to you. Tap Open next to a cookbook to switch between them.'],
+    ['Can I copy family recipes into my own cookbook?', 'Yes, if the family shares its cookbook with yours. Send them the family code from your own cookbook’s More tab. Their recipes will then appear under “Shared with us,” each with a “Copy to our cookbook” button.'],
+    ['Who can see the recipes I add?', 'Everyone in the cookbook (once approved), anyone you send a recipe’s link or QR code to, and any family the cookbook is shared with.'],
+  ]],
+];
+
+function helpView() {
+  const c = store.cloud;
+  const signedIn = !c.configured || !!c.session.household;
+  view.innerHTML = `
+    <header class="top"><a class="back" href="${signedIn ? '#/more' : '#/'}">‹ ${signedIn ? 'More' : 'Back'}</a></header>
+    <h2 class="title">Help &amp; FAQ</h2>
+    <p class="sub">Answers for people new to Fork. Tap a question to open it.</p>
+    ${FAQ.map(([group, qs]) => `
+      <div class="section faq"><h4>${h(group)}</h4>
+        ${qs.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}
+      </div>`).join('')}
+    <p class="hint" style="text-align:center">Still stuck? Ask the person who invited you.</p>`;
 }
 
 // ---------- start ----------
