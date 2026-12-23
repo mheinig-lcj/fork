@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.1';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.1';
-import { compressImage } from './images.js?v=0.6.1';
+import * as store from './store.js?v=0.6.2';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.2';
+import { compressImage } from './images.js?v=0.6.2';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -1051,8 +1051,17 @@ const FAQ = [
     ['I forgot my password.', 'Ask the person who runs your cookbook. They’ll reset your account, and then you sign up again with the same email and rejoin with the code. Recipes you added stay in the cookbook.'],
     ['What do the roles mean?', 'Editors can add, change and delete any recipe or event, and approve new recipes. Contributors can see everything and add recipes, but an editor approves them first. Your role is shown on the More tab.'],
   ]],
+  ['Ways to add recipes', [
+    ['What are the ways to add a recipe?', 'There are four: scan a recipe card, bring one in from a website link, type it in yourself, or copy one from a family cookbook that’s shared with yours. Each is explained below.'],
+    ['Scan a recipe card', 'Tap Scan, then “Take a photo.” Lay the card flat in good light and fill the screen with it. If the recipe continues on the back, take a second photo. Tap “Read card” and wait 10–20 seconds. Fork fills in the name, ingredients, directions and notes, and keeps the photo with the recipe.'],
+    ['Use a photo I already have', 'On the Scan screen, tap “Choose from Photos” and pick the picture of the card, then tap “Read card.” This works for pictures someone texted or emailed you too, once they’re saved to your Photos.'],
+    ['Add a recipe from a website', 'Copy the web page’s address. In Fork, tap Scan › “From a link,” paste it, and tap “Import recipe.” Fork pulls in the recipe and keeps the website’s name, the author and the link with it, so you can always find the original.'],
+    ['Type a recipe in myself', 'Tap “+ New” on the Recipes screen. Put one ingredient per line, amount first, like “2 cups flour.” A line ending in a colon, like “Frosting:”, becomes a heading. Put one step per line in Directions. You can also add a photo of the card here.'],
+    ['Copy a recipe from another family', 'If another family shares their cookbook with yours, their recipes show under “Shared with us” on the Recipes screen. Open one and tap “Copy to our cookbook.” The copy notes which cookbook it came from.'],
+    ['What should I check before saving?', 'Compare what Fork filled in with the card or page, especially amounts and oven temperatures. Words Fork couldn’t read are marked [?] and listed in a yellow note at the top, so fix those first. You can edit a recipe any time after saving.'],
+    ['Tips for the best scans', 'Use daylight or a bright room, and avoid shadows and glare on shiny cards. Hold the phone straight above the card, not at an angle. Faded pencil reads better if you photograph it close up. One recipe per photo works best.'],
+  ]],
   ['Recipes', [
-    ['How do I add a recipe?', 'Three ways. Tap Scan, take a photo of a recipe card and tap “Read card,” and Fork fills it in for you. Or tap Scan › “From a link” to bring in a recipe from a website. Or tap “+ New” and type it in. Always check what was filled in against the card before saving.'],
     ['Why does my recipe say “Waiting for approval”?', 'If you’re a contributor, an editor looks at new recipes before the whole family sees them. Until then only you and the editors can see it, and you can still edit it.'],
     ['Can I change someone else’s recipe?', 'Only editors can. If you spot a mistake, let one of them know.'],
     ['How do I make a bigger or smaller batch?', 'Open the recipe and tap ½×, 1.5×, 2× or 3×, or type your own amount in “Other.” Every amount updates. Turn on “Show approximate weights” to see grams and ounces for common baking ingredients.'],
