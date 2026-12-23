@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.5.0';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.5.0';
-import { compressImage } from './images.js?v=0.5.0';
+import * as store from './store.js?v=0.5.1';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.5.1';
+import { compressImage } from './images.js?v=0.5.1';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -732,6 +732,16 @@ async function moreView() {
       <button class="btn small" id="migrate" style="margin-top:8px">Move them into ${h(c.session.household.name)}</button>
       <div class="hint" id="migstat"></div></div>` : ''}
 
+    <div class="section"><h4>Your cookbooks</h4>
+      <div class="hint">One account can be in several cookbooks — for example your own, plus one you contribute to. Switch between them here or at the top of this page.</div>
+      ${c.session.households.map(x => `<div class="row sharerow"><span>${h(x.name)}${x.id === c.session.household.id ? ' <span class="tag">open now</span>' : ''}</span>
+        <span class="row"><span class="tag">${ROLE_LABEL[x.role] || x.role}</span>${x.id === c.session.household.id ? '' : `<button class="btn plain small" data-open="${h(x.id)}">Open</button>`}</span></div>`).join('')}
+      <label class="f">Start a new cookbook</label>
+      <div class="row"><input type="text" id="newhh" placeholder="e.g. Smith Family" style="flex:1"><button class="btn small" id="mkhh">Create</button></div>
+      <label class="f">Join another cookbook</label>
+      <div class="row"><input type="text" id="joinhh" placeholder="Invite code" maxlength="6" autocapitalize="characters" style="flex:1;text-transform:uppercase"><button class="btn small" id="jnhh">Join</button></div>
+    </div>
+
     <div class="section"><h4>Photo storage</h4>
       <div id="gauge" class="hint">Checking…</div>
     </div>
@@ -792,6 +802,15 @@ async function moreView() {
   $$('[data-role]').forEach(sel => sel.addEventListener('change', async () => {
     try { await c.setMemberRole(sel.dataset.role, sel.value); toast('Role updated'); } catch (err) { alert(err.message); render(); }
   }));
+  $$('[data-open]').forEach(b => b.addEventListener('click', async () => { await c.switchHousehold(b.dataset.open); state.box = 'ours'; toast('Switched cookbook'); location.hash = '#/'; }));
+  $('#mkhh').addEventListener('click', async () => {
+    const n = $('#newhh').value.trim(); if (!n) return $('#newhh').focus();
+    try { await c.createHousehold(n); state.box = 'ours'; toast(`Created ${n}`); location.hash = '#/'; } catch (err) { alert(err.message); }
+  });
+  $('#jnhh').addEventListener('click', async () => {
+    const code = $('#joinhh').value.trim(); if (!code) return $('#joinhh').focus();
+    try { await c.joinHousehold(code); state.box = 'ours'; toast(`Joined ${c.session.household.name}`); location.hash = '#/'; } catch (err) { alert(err.message); }
+  });
   $('#switchhh')?.addEventListener('change', async e => { await c.switchHousehold(e.target.value); state.box = 'ours'; toast('Switched cookbook'); render(); });
   $('#doshare')?.addEventListener('click', async () => {
     const code = $('#their').value.trim();
