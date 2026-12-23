@@ -164,3 +164,12 @@ dialog h3 { margin: 0 0 10px; font: 700 22px var(--serif); }
 .sharerow { justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .bar { height: 10px; background: #efe4cd; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
 .bar span { display: block; height: 100%; background: var(--red); }
+
+/* v0.4: approvals */
+.tag.wait { background: #fff1cc; color: #8a5a00; }
+.listhead { margin: 14px 0 2px; font: 700 13px var(--sans); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.coderow { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.coderow .code { font-size: 17px; letter-spacing: 2px; }
+.coderow { gap: 6px; }
+.coderow .btn.small { padding: 5px 10px; }
+.coderow .code { padding: 3px 7px; }

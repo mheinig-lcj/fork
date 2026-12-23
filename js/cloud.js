@@ -1,10 +1,10 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.3.1';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.4.0';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
-export const session = { user: null, household: null, member: null };
+export const session = { user: null, household: null, member: null, members: [], households: [] };
 
 const BUCKET = 'cards';
 
@@ -30,6 +30,10 @@ async function loadHousehold() {
   const pick = rows.find(r => r.household_id === localStorage.getItem('fork.household')) || rows[0];
   session.member = pick || null;
   session.household = pick ? pick.households : null;
+  session.households = rows.map(r => ({ id: r.household_id, name: r.households?.name, role: r.role }));
+  session.members = pick
+    ? check(await sb.from('members').select('user_id, display_name, role').eq('household_id', pick.household_id).order('created_at'))
+    : [];
   return session;
 }
 
@@ -51,6 +55,14 @@ export async function signOut() {
   session.user = session.household = session.member = null;
 }
 
+export const canEdit = () => ['owner', 'editor'].includes(session.member?.role);
+export const isOwner = () => session.member?.role === 'owner';
+export const memberName = uid => session.members.find(m => m.user_id === uid)?.display_name || '';
+export async function switchHousehold(id) {
+  localStorage.setItem('fork.household', id);
+  await loadHousehold();
+}
+
 export const myName = () => session.member?.display_name || session.user?.user_metadata?.name || '';
 
 export async function createHousehold(name) {
@@ -70,19 +82,27 @@ export async function familyInfo() {
   const hid = session.household.id;
   const [members, invite, shares] = await Promise.all([
     sb.from('members').select('user_id, display_name, role').eq('household_id', hid).order('created_at').then(check),
-    sb.from('household_invites').select('invite_code').eq('household_id', hid).maybeSingle().then(check),
+    sb.from('household_invites').select('invite_code, contributor_code').eq('household_id', hid).maybeSingle().then(check),
     sb.from('household_shares').select('from_household, to_household, include_notes, from:households!household_shares_from_household_fkey(name), to:households!household_shares_to_household_fkey(name)').then(check),
   ]);
   return {
     members,
     inviteCode: invite?.invite_code || '',
+    contributorCode: invite?.contributor_code || '',
     shareCode: session.household.share_code,
     outgoing: shares.filter(s => s.from_household === hid),
     incoming: shares.filter(s => s.to_household === hid),
   };
 }
 
-export const newInviteCode = () => sb.rpc('new_invite_code', { hid: session.household.id }).then(check);
+export const newInviteCode = (which = 'editor') => sb.rpc('new_invite_code', { hid: session.household.id, which }).then(check);
+export async function setMemberRole(uid, role) {
+  check(await sb.rpc('set_member_role', { hid: session.household.id, uid, new_role: role }));
+  await loadHousehold();
+}
+export async function approveRecipe(id) {
+  check(await sb.from('recipes').update({ status: 'approved', approved_by: session.user.id }).eq('id', id));
+}
 export const shareWith = (code, notes) => sb.rpc('share_with', { hid: session.household.id, their_code: code, notes }).then(check);
 export const setShareNotes = (to, notes) => sb.from('household_shares').update({ include_notes: notes }).eq('from_household', session.household.id).eq('to_household', to).then(check);
 export const removeShare = (from, to) => sb.from('household_shares').delete().eq('from_household', from).eq('to_household', to).then(check);
@@ -95,6 +115,7 @@ const toRecipe = row => row && ({
   source: row.source || {}, images: row.images || [],
   householdId: row.household_id, householdName: row.households?.name,
   shared: row.household_id !== session.household?.id,
+  status: row.status || 'approved', createdBy: row.created_by,
   createdAt: row.created_at, updatedAt: row.updated_at,
 });
 const toEvent = row => row && ({

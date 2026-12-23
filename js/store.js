@@ -1,12 +1,17 @@
 // Chooses where recipes live: family sync (Supabase) when it's set up and the
 // person is signed in to a family cookbook, otherwise this device only.
 
-import * as local from './local.js?v=0.3.1';
-import * as cloud from './cloud.js?v=0.3.1';
+import * as local from './local.js?v=0.4.0';
+import * as cloud from './cloud.js?v=0.4.0';
 
 export { cloud, local };
 export const isCloud = () => cloud.configured && !!cloud.session.household;
 const impl = () => (isCloud() ? cloud : local);
+
+// Roles only exist with family sync; on a single device you can do everything.
+export const canEdit = () => !isCloud() || cloud.canEdit();
+export const myId = () => cloud.session.user?.id || null;
+export const memberName = uid => (isCloud() ? cloud.memberName(uid) : '');
 
 export const listRecipes = () => impl().listRecipes();
 export const listSharedRecipes = () => (isCloud() ? cloud.listSharedRecipes() : Promise.resolve([]));
