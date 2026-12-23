@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.3';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.4';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;

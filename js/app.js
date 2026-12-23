@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.3';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.3';
-import { compressImage } from './images.js?v=0.6.3';
+import * as store from './store.js?v=0.6.4';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.4';
+import { compressImage } from './images.js?v=0.6.4';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -408,8 +408,9 @@ async function editView(id) {
   };
   drawShots();
   $('#addimg').addEventListener('change', async e => {
-    for (const f of e.target.files) images.push(await compressImage(f));
+    const files = [...e.target.files];
     e.target.value = '';
+    for (const f of files) images.push(await compressImage(f));
     drawShots();
   });
   const syncSrc = () => { const t = $('#stype').value; $('#surl').hidden = t !== 'url'; $('#sfrom').hidden = t === 'url'; };
@@ -484,12 +485,14 @@ async function scanView() {
     });
   };
   const add = async files => {
-    for (const f of files) shots.push(await compressImage(f));
+    for (const f of files) {
+      try { shots.push(await compressImage(f)); } catch (err) { toast(err.message); }
+    }
     state.pendingImages = shots.slice();
     draw();
   };
-  $('#cam').addEventListener('change', e => { add(e.target.files); e.target.value = ''; });
-  $('#lib').addEventListener('change', e => { add(e.target.files); e.target.value = ''; });
+  $('#cam').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; add(files); });
+  $('#lib').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; add(files); });
   draw();
 }
 
