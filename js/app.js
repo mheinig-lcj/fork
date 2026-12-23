@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.0';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.0';
-import { compressImage } from './images.js?v=0.6.0';
+import * as store from './store.js?v=0.6.1';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.1';
+import { compressImage } from './images.js?v=0.6.1';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -1046,7 +1046,7 @@ async function eventMenuView(id, { pub = false } = {}) {
 const FAQ = [
   ['Getting started', [
     ['What is Fork?', 'Fork is our family’s recipe box. It holds old recipe cards that have been scanned in, recipes saved from websites, and notes about what we made for family events.'],
-    ['How do I get in?', 'Tap “Create account” and enter your name, email and a password. Then enter the 6-letter invite code you were sent and tap Join.'],
+    ['How do I get in?', 'Your invite code comes by email from the person who invited you. It’s 6 letters and numbers, like K7Q2XM. In Fork, tap “Create account” and enter your name, email and a password. Then type the code from that email under “Join with an invite code” and tap Join. Can’t find the email? Check your spam or junk folder, or ask the person who invited you to send it again.'],
     ['Can I put Fork on my Home Screen?', 'Yes. In Safari, tap the Share button, then “Add to Home Screen.” Open it from the new icon and sign in once more. After that it stays signed in.'],
     ['I forgot my password.', 'Ask the person who runs your cookbook. They’ll reset your account, and then you sign up again with the same email and rejoin with the code. Recipes you added stay in the cookbook.'],
     ['What do the roles mean?', 'Editors can add, change and delete any recipe or event, and approve new recipes. Contributors can see everything and add recipes, but an editor approves them first. Your role is shown on the More tab.'],
