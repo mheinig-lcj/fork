@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.4';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.4';
-import { compressImage } from './images.js?v=0.6.4';
+import * as store from './store.js?v=0.6.5';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.5';
+import { compressImage } from './images.js?v=0.6.5';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -122,7 +122,22 @@ async function render() {
   }
   location.hash = '#/';
 }
-window.addEventListener('hashchange', () => { render().then(() => window.scrollTo(0, 0)); });
+state.curHash = location.hash;
+window.addEventListener('hashchange', () => {
+  state.lastHash = state.curHash;
+  state.curHash = location.hash;
+  render().then(() => window.scrollTo(0, 0));
+});
+
+// Where a recipe's back link should go: the menu or event it was opened from, else the recipe list.
+function recipeBack(id) {
+  const prev = state.lastHash || '';
+  const enc = encodeURIComponent(id);
+  if (/^#\/(menu$|m\/|em\/|event\/[^/]+\/menu$)/.test(prev)) state.backFor = { id, href: prev, label: 'Menu' };
+  else if (/^#\/event\/[^/]+$/.test(prev)) state.backFor = { id, href: prev, label: 'Event' };
+  else if (!new RegExp(`^#/(edit|print|recipe|r)/${enc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(prev)) state.backFor = null;
+  return state.backFor && state.backFor.id === id ? state.backFor : null;
+}
 
 // ---------- Recipes list ----------
 async function listView() {
@@ -191,6 +206,7 @@ async function recipeView(id, { shared = false } = {}) {
     view.innerHTML = `<div class="empty">${shared && !store.cloud.configured ? 'This recipe isn’t on this device.' : 'Recipe not found.'}<br><a class="btn" href="#/">Back to recipes</a></div>`;
     return;
   }
+  const back = recipeBack(id);
   const pending = r.status === 'pending';
   const mine = !!r.createdBy && r.createdBy === store.myId();
   const canModify = !shared && !r.shared && (store.canEdit() || (mine && pending));
@@ -214,7 +230,7 @@ async function recipeView(id, { shared = false } = {}) {
 
   const presets = [0.5, 1, 1.5, 2, 3];
   view.innerHTML = `
-    <header class="top">${r.public && !store.cloud.session.household ? '<span class="brand-sm">Fork</span>' : '<a class="back" href="#/">‹ Recipes</a>'}${readOnly ? '' : `<a class="btn small ghost" href="#/edit/${encodeURIComponent(id)}">Edit</a>`}</header>
+    <header class="top">${back ? `<a class="back" href="${h(back.href)}">‹ ${h(back.label)}</a>` : r.public && !store.cloud.session.household ? '<span class="brand-sm">Fork</span>' : '<a class="back" href="#/">‹ Recipes</a>'}${readOnly ? '' : `<a class="btn small ghost" href="#/edit/${encodeURIComponent(id)}">Edit</a>`}</header>
     ${r.shared && r.householdName ? `<div class="sub" style="margin:0 0 8px">From the <b>${h(r.householdName)}</b> cookbook</div>` : ''}
     ${pending ? (store.canEdit()
       ? `<div class="notice">⏳ <b>Waiting for approval.</b> Added by ${h(store.memberName(r.createdBy) || 'a contributor')}. Only editors can see it until it’s approved.
