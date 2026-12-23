@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.2';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.2';
-import { compressImage } from './images.js?v=0.6.2';
+import * as store from './store.js?v=0.6.3';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.3';
+import { compressImage } from './images.js?v=0.6.3';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -690,7 +690,7 @@ async function moreView() {
   view.innerHTML = `
     <header class="top"><h1>More</h1><a class="btn small plain" href="#/help">Help &amp; FAQ</a></header>
     ${cloudOn ? `
-    <div class="section"><h4>${h(c.session.household.name)}</h4>
+    <div class="section"><div class="row" style="justify-content:space-between"><h4 style="margin:0">${h(c.session.household.name)}</h4>${isOwner ? '<button class="btn ghost small" id="rename">Rename</button>' : ''}</div>
       <div>${recipes.length} recipes · ${events.length} events</div>
       <div class="hint">Signed in as ${h(c.myName() || c.session.user.email)} (${h(c.session.user.email)})</div>
       <div class="hint">Your role: <b>${ROLE_LABEL[c.session.member?.role] || 'Member'}</b></div>
@@ -793,6 +793,11 @@ async function moreView() {
   });
   if (!cloudOn) return;
 
+  $('#rename')?.addEventListener('click', async () => {
+    const name = (prompt('New name for this cookbook:', c.session.household.name) || '').trim();
+    if (!name || name === c.session.household.name) return;
+    try { await c.renameHousehold(name); toast('Cookbook renamed'); render(); } catch (err) { alert(err.message); }
+  });
   $$('[data-cp]').forEach(b => b.addEventListener('click', () => copy(b.dataset.cp)));
   $('#cpshare')?.addEventListener('click', () => copy(fam.shareCode));
   $$('[data-new]').forEach(b => b.addEventListener('click', async () => {

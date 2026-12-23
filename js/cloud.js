@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.2';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.3';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
@@ -64,6 +64,12 @@ export async function getPublicMenu(hid) {
 export async function getPublicEventMenu(eid) {
   const { data, error } = await anonClient().rpc('get_public_event_menu', { eid });
   return error ? null : data;
+}
+export async function renameHousehold(name) {
+  check(await sb.from('households').update({ name }).eq('id', session.household.id));
+  session.household.name = name;
+  const mine = session.households.find(x => x.id === session.household.id);
+  if (mine) mine.name = name;
 }
 export async function setMenuPublic(on) {
   check(await sb.from('households').update({ menu_public: on }).eq('id', session.household.id));
