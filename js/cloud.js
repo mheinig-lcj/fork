@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.8.0';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.8.1';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
@@ -26,7 +26,10 @@ export async function init() {
 }
 
 async function loadHousehold() {
-  const rows = check(await sb.from('members').select('household_id, display_name, role, households(id, name, share_code, menu_public)').eq('user_id', session.user.id).order('created_at'));
+  // Cookbooks you own first, then ones you edit, then ones you contribute to (oldest first within each).
+  const RANK = { owner: 0, editor: 1, member: 1, contributor: 2 };
+  const rows = check(await sb.from('members').select('household_id, display_name, role, households(id, name, share_code, menu_public)').eq('user_id', session.user.id).order('created_at'))
+    .sort((a, b) => (RANK[a.role] ?? 3) - (RANK[b.role] ?? 3));
   const pick = rows.find(r => r.household_id === localStorage.getItem('fork.household')) || rows[0];
   session.member = pick || null;
   session.household = pick ? pick.households : null;
