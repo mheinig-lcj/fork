@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.7.1';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.7.1';
-import { compressImage } from './images.js?v=0.7.1';
+import * as store from './store.js?v=0.7.2';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.7.2';
+import { compressImage } from './images.js?v=0.7.2';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -267,7 +267,7 @@ async function recipeView(id, { shared = false } = {}) {
         return `<a class="used" href="#/event/${encodeURIComponent(ev.id)}"><b>${h(ev.name)}</b> · ${h(fmtDate(ev.date))}${it.scale && it.scale !== 1 ? ` · ${fmt(it.scale)}× batch` : ''}${it.notes ? `<div class="note">${h(it.notes)}</div>` : ''}</a>`;
       }).join('') : '<div class="hint">Not logged at any events yet.</div>'}
     </div>`}
-    ${r.shared && !r.public ? `<div class="actions"><button class="btn" id="copy">📥 Copy to our cookbook</button><button class="btn plain" id="share">🔗 Share / QR</button></div>` : ''}
+    ${r.shared && !r.public && store.cloud.session.incoming.includes(r.householdId) ? `<div class="actions"><button class="btn" id="copy">📥 Copy to our cookbook</button><button class="btn plain" id="share">🔗 Share / QR</button></div>` : ''}
     ${shared || r.shared ? '' : `
     <div class="actions">
       ${store.canEdit() && !pending ? '<button class="btn" id="addev">📅 Add to event</button>' : ''}

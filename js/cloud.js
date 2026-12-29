@@ -1,10 +1,10 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.7.1';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.7.2';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
-export const session = { user: null, household: null, member: null, members: [], households: [] };
+export const session = { user: null, household: null, member: null, members: [], households: [], incoming: [] };
 
 const BUCKET = 'cards';
 
@@ -33,6 +33,9 @@ async function loadHousehold() {
   session.households = rows.map(r => ({ id: r.household_id, name: r.households?.name, role: r.role }));
   session.members = pick
     ? check(await sb.from('members').select('user_id, display_name, role').eq('household_id', pick.household_id).order('created_at'))
+    : [];
+  session.incoming = pick
+    ? check(await sb.from('household_shares').select('from_household').eq('to_household', pick.household_id)).map(s => s.from_household)
     : [];
   return session;
 }
@@ -168,8 +171,13 @@ export async function listRecipes() {
   return rows.map(toRecipe);
 }
 
+// Recipes from families that share their cookbook with the one that's open.
+// (Not other cookbooks I happen to be a member of: those are opened from More.)
 export async function listSharedRecipes() {
-  const rows = check(await sb.from('recipes').select('*, households(name)').neq('household_id', session.household.id).order('title'));
+  const shares = check(await sb.from('household_shares').select('from_household').eq('to_household', session.household.id));
+  const from = shares.map(s => s.from_household).filter(id => id !== session.household.id);
+  if (!from.length) return [];
+  const rows = check(await sb.from('recipes').select('*, households(name)').in('household_id', from).eq('status', 'approved').order('title'));
   return rows.map(toRecipe);
 }
 
