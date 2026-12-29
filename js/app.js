@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.8.1';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.8.1';
-import { compressImage } from './images.js?v=0.8.1';
+import * as store from './store.js?v=0.8.2';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.8.2';
+import { compressImage } from './images.js?v=0.8.2';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -184,12 +184,19 @@ async function listView() {
   const hhName = store.isCloud() ? store.cloud.session.household.name : 'Our recipes';
   const sharedNames = [...new Set(sharedList.map(r => r.householdName).filter(Boolean))];
   const sharedLabel = sharedNames.length === 1 ? `From ${shortName(sharedNames[0])}` : 'From other families';
+  // A cookbook you own goes on the left: if the shared recipes come from your own cookbook
+  // while you're in someone else's, their tab comes first.
+  const RANK = { owner: 0, editor: 1, member: 1, contributor: 2 };
+  const roleRank = id => { const x = store.isCloud() && store.cloud.session.households.find(y => y.id === id); return x ? (RANK[x.role] ?? 3) : 3; };
+  const sharedFirst = store.isCloud() && sharedList.length && Math.min(...sharedList.map(x => roleRank(x.householdId))) < roleRank(store.cloud.session.household.id);
+  const oursTab = `<button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">${h(shortName(hhName))}</button>`;
+  const sharedTab = `<button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">${h(sharedLabel)}</button>`;
   const cats = [...new Set(recipes.flatMap(r => r.categories || []))].sort();
   if (state.cat !== 'All' && !cats.includes(state.cat)) state.cat = 'All';
 
   view.innerHTML = `
     <header class="top">${cookbookTitle()}<div class="row"><a class="btn small plain" href="#/menu">📜 Menu</a><a class="btn small" href="#/new">+ New</a></div></header>
-    ${sharedList.length ? `<div class="seg"><button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">${h(shortName(hhName))}</button><button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">${h(sharedLabel)}</button></div>` : ''}
+    ${sharedList.length ? `<div class="seg">${(sharedFirst ? [sharedTab, oursTab] : [oursTab, sharedTab]).join('')}</div>` : ''}
     ${state.box === 'shared' ? `<div class="notice slim">Recipes from ${h(sharedNames.join(', '))}, shared with ${h(hhName)}. Open one and tap <b>Copy to our cookbook</b> to keep it here.</div>` : ''}
     <input id="q" type="search" placeholder="Search recipes, ingredients, events, dates…" value="${h(state.q)}" autocomplete="off">
     <div class="chips">${['All', ...cats].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-c="${h(c)}">${h(c)}</button>`).join('')}</div>
