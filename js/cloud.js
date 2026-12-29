@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.5';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.6.6';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
@@ -201,6 +201,26 @@ export async function saveRecipe(r) {
     if (gone.length) await sb.storage.from(BUCKET).remove(gone);
   }
   return toRecipe(saved);
+}
+
+// Send a copy of one of my recipes to another cookbook I belong to.
+// In a cookbook where I'm a contributor, the copy waits for approval there.
+export async function copyToHousehold(r, hid) {
+  const images = [];
+  for (const u of r.images || []) {
+    try {
+      const blob = await (await fetch(u)).blob();
+      const path = `${hid}/${crypto.randomUUID()}.jpg`;
+      check(await sb.storage.from(BUCKET).upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false }));
+      images.push(sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+    } catch { images.push(u); }
+  }
+  const row = {
+    household_id: hid, title: r.title, categories: r.categories || [], yield: r.yield || '',
+    ingredients: r.ingredients || [], steps: r.steps || [], notes: r.notes || '',
+    source: { ...(r.source || {}), copiedFrom: session.household.name }, images,
+  };
+  return check(await sb.from('recipes').insert(row).select('id, status').single());
 }
 
 export async function deleteRecipe(id) {

@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.5';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.5';
-import { compressImage } from './images.js?v=0.6.5';
+import * as store from './store.js?v=0.6.6';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.6';
+import { compressImage } from './images.js?v=0.6.6';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -266,6 +266,7 @@ async function recipeView(id, { shared = false } = {}) {
     ${shared || r.shared ? '' : `
     <div class="actions">
       ${store.canEdit() && !pending ? '<button class="btn" id="addev">📅 Add to event</button>' : ''}
+      ${store.isCloud() && store.canEdit() && store.cloud.session.households.length > 1 ? '<button class="btn plain" id="sendto">📤 Send to cookbook</button>' : ''}
       ${pending ? '' : '<button class="btn plain" id="share">🔗 Share / QR</button>'}
       <a class="btn plain" href="#/print/${encodeURIComponent(id)}">🖨 Print card</a>
       ${canModify ? '<button class="btn danger" id="del">Delete</button>' : ''}
@@ -306,6 +307,26 @@ async function recipeView(id, { shared = false } = {}) {
     await store.deleteRecipe(id);
     toast('Recipe deleted');
     location.hash = '#/';
+  });
+  $('#sendto')?.addEventListener('click', () => {
+    const c = store.cloud;
+    const others = c.session.households.filter(x => x.id !== c.session.household.id);
+    openDialog(`
+      <h3>Send “${h(r.title)}” to…</h3>
+      <div class="hint">A copy goes to that cookbook, noting it came from ${h(c.session.household.name)}. Where you’re a contributor, it waits for their approval.</div>
+      <div class="picklist">${others.map(x => `<button class="pick" data-hh="${h(x.id)}">${h(x.name)}<small>You’re ${h(ROLE_LABEL[x.role] || x.role)}${x.role === 'contributor' ? ' — they’ll approve it' : ''}</small></button>`).join('')}</div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button></div>`, d => {
+      d.querySelectorAll('[data-hh]').forEach(b => b.addEventListener('click', async () => {
+        d.querySelectorAll('[data-hh]').forEach(x => { x.disabled = true; });
+        b.querySelector('small').textContent = 'Sending…';
+        try {
+          const res = await c.copyToHousehold(r, b.dataset.hh);
+          const name = others.find(x => x.id === b.dataset.hh)?.name || 'that cookbook';
+          d.close();
+          toast(res.status === 'pending' ? `Sent to ${name} for approval` : `Copied to ${name}`);
+        } catch (err) { d.close(); alert(err.message); }
+      }));
+    });
   });
   if ($('#share')) bindShare();
   if (!$('#addev')) return;
@@ -1081,6 +1102,7 @@ const FAQ = [
     ['Use a photo I already have', 'On the Scan screen, tap “Choose from Photos” and pick the picture of the card, then tap “Read card.” This works for pictures someone texted or emailed you too, once they’re saved to your Photos.'],
     ['Add a recipe from a website', 'Copy the web page’s address. In Fork, tap Scan › “From a link,” paste it, and tap “Import recipe.” Fork pulls in the recipe and keeps the website’s name, the author and the link with it, so you can always find the original.'],
     ['Type a recipe in myself', 'Tap “+ New” on the Recipes screen. Put one ingredient per line, amount first, like “2 cups flour.” A line ending in a colon, like “Frosting:”, becomes a heading. Put one step per line in Directions. You can also add a photo of the card here.'],
+    ['Send one of my recipes to another cookbook', 'If you belong to more than one cookbook, open the recipe in your own cookbook and tap “Send to cookbook,” then pick where it should go. A copy is added there, noting where it came from. If you’re a contributor in that cookbook, it waits for their approval first.'],
     ['Copy a recipe from another family', 'If another family shares their cookbook with yours, their recipes show under “Shared with us” on the Recipes screen. Open one and tap “Copy to our cookbook.” The copy notes which cookbook it came from.'],
     ['What should I check before saving?', 'Compare what Fork filled in with the card or page, especially amounts and oven temperatures. Words Fork couldn’t read are marked [?] and listed in a yellow note at the top, so fix those first. You can edit a recipe any time after saving.'],
     ['Tips for the best scans', 'Use daylight or a bright room, and avoid shadows and glare on shiny cards. Hold the phone straight above the card, not at an angle. Faded pencil reads better if you photograph it close up. One recipe per photo works best.'],
