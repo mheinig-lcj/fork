@@ -216,3 +216,14 @@ body.display .menutools:hover { opacity: 1; }
 .tabs[hidden] { display: none; }
 .coderow { grid-template-columns: 1fr auto; row-gap: 8px; }
 .cbtns { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* v0.8: which cookbook */
+.hhtitle { min-width: 0; }
+.hhkick { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--red); }
+.hhbtn { display: flex; align-items: baseline; gap: 6px; margin: 0; padding: 0; border: 0; background: none; font: 700 26px/1.15 var(--serif); color: var(--ink); text-align: left; cursor: pointer; max-width: 100%; }
+.hhname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hhcaret { font-size: 16px; color: var(--red); }
+.notice.slim { padding: 8px 12px; margin: 0 0 10px; }
+.pick[aria-current="true"] { border-color: var(--red); }
+.top .hhtitle { flex: 1; }
+.top .row { flex-wrap: nowrap; flex: none; }

@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.7.2';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.7.2';
-import { compressImage } from './images.js?v=0.7.2';
+import * as store from './store.js?v=0.8.0';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.8.0';
+import { compressImage } from './images.js?v=0.8.0';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -81,6 +81,38 @@ async function knownCategories() {
   return [...new Set([...CATEGORY_SUGGESTIONS, ...all.flatMap(x => x.categories || [])])];
 }
 
+// ---------- Which cookbook am I in? ----------
+const shortName = n => (n || '').length > 22 ? n.slice(0, 21) + '…' : n;
+
+function cookbookTitle() {
+  const c = store.cloud;
+  if (!store.isCloud()) return '<h1 class="brand">Fork</h1>';
+  const role = c.session.member?.role;
+  const many = c.session.households.length > 1;
+  const name = `<span class="hhname">${h(c.session.household.name)}</span>${many ? '<span class="hhcaret" aria-hidden="true">▾</span>' : ''}`;
+  return `<div class="hhtitle">
+      <div class="hhkick">Fork${role && role !== 'owner' ? ` · ${h(ROLE_LABEL[role] || role)}` : ''}</div>
+      ${many ? `<button class="hhbtn" id="hhsw" aria-label="Switch cookbook: ${h(c.session.household.name)} is open">${name}</button>` : `<h1 class="hhbtn">${name}</h1>`}
+    </div>`;
+}
+
+function switchCookbookDialog() {
+  const c = store.cloud;
+  openDialog(`
+    <h3>Switch cookbook</h3>
+    <div class="picklist">${c.session.households.map(x => `<button class="pick" data-sw="${h(x.id)}" ${x.id === c.session.household.id ? 'aria-current="true"' : ''}>${h(x.name)}${x.id === c.session.household.id ? ' ✓' : ''}<small>${h(ROLE_LABEL[x.role] || x.role)}</small></button>`).join('')}</div>
+    <div class="row" style="margin-top:12px"><a class="btn ghost small" href="#/more" data-close>Start or join another…</a><button class="btn ghost" data-close>Cancel</button></div>`, d => {
+    d.querySelectorAll('[data-sw]').forEach(b => b.addEventListener('click', async () => {
+      d.close();
+      if (b.dataset.sw === c.session.household.id) return;
+      await c.switchHousehold(b.dataset.sw);
+      state.box = 'ours'; state.cat = 'All';
+      toast(`Now in ${c.session.household.name}`);
+      if (location.hash === '#/' || location.hash === '') render(); else location.hash = '#/';
+    }));
+  });
+}
+
 // ---------- router ----------
 const routes = [
   [/^#\/?$/, listView],
@@ -149,12 +181,16 @@ async function listView() {
   const [own, events, sharedList] = await Promise.all([store.listRecipes(), store.listEvents(), store.listSharedRecipes()]);
   if (!sharedList.length) state.box = 'ours';
   const recipes = state.box === 'shared' ? sharedList : own;
+  const hhName = store.isCloud() ? store.cloud.session.household.name : 'Our recipes';
+  const sharedNames = [...new Set(sharedList.map(r => r.householdName).filter(Boolean))];
+  const sharedLabel = sharedNames.length === 1 ? `From ${shortName(sharedNames[0])}` : 'From other families';
   const cats = [...new Set(recipes.flatMap(r => r.categories || []))].sort();
   if (state.cat !== 'All' && !cats.includes(state.cat)) state.cat = 'All';
 
   view.innerHTML = `
-    <header class="top"><h1 class="brand">Fork</h1><div class="row"><a class="btn small plain" href="#/menu">📜 Menu</a><a class="btn small" href="#/new">+ New</a></div></header>
-    ${sharedList.length ? `<div class="seg"><button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">Our recipes</button><button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">Shared with us</button></div>` : ''}
+    <header class="top">${cookbookTitle()}<div class="row"><a class="btn small plain" href="#/menu">📜 Menu</a><a class="btn small" href="#/new">+ New</a></div></header>
+    ${sharedList.length ? `<div class="seg"><button data-box="ours" class="${state.box === 'ours' ? 'on' : ''}">${h(shortName(hhName))}</button><button data-box="shared" class="${state.box === 'shared' ? 'on' : ''}">${h(sharedLabel)}</button></div>` : ''}
+    ${state.box === 'shared' ? `<div class="notice slim">Recipes from ${h(sharedNames.join(', '))}, shared with ${h(hhName)}. Open one and tap <b>Copy to our cookbook</b> to keep it here.</div>` : ''}
     <input id="q" type="search" placeholder="Search recipes, ingredients, events, dates…" value="${h(state.q)}" autocomplete="off">
     <div class="chips">${['All', ...cats].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-c="${h(c)}">${h(c)}</button>`).join('')}</div>
     <div id="results" class="list"></div>`;
@@ -201,6 +237,7 @@ async function listView() {
   draw();
   $('#q').addEventListener('input', e => { state.q = e.target.value; draw(); });
   $$('.seg button').forEach(b => b.addEventListener('click', () => { state.box = b.dataset.box; state.cat = 'All'; render(); }));
+  $('#hhsw')?.addEventListener('click', switchCookbookDialog);
   $$('.chip').forEach(b => b.addEventListener('click', () => { state.cat = b.dataset.c; $$('.chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }));
 }
 
