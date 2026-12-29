@@ -167,7 +167,7 @@ dialog h3 { margin: 0 0 10px; font: 700 22px var(--serif); }
 /* v0.4: approvals */
 .tag.wait { background: #fff1cc; color: #8a5a00; }
 .listhead { margin: 14px 0 2px; font: 700 13px var(--sans); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.coderow { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.coderow { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .coderow .code { font-size: 17px; letter-spacing: 2px; }
 .coderow { gap: 6px; }
 .coderow .btn.small { padding: 5px 10px; }
@@ -214,3 +214,5 @@ body.display .menutools:hover { opacity: 1; }
 .faq details[open] summary::after { content: '−'; }
 .faq details p { margin: 0 0 12px; color: #4f443b; }
 .tabs[hidden] { display: none; }
+.coderow { grid-template-columns: 1fr auto; row-gap: 8px; }
+.cbtns { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }

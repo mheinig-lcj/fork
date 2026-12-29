@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.6.6';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.6.6';
-import { compressImage } from './images.js?v=0.6.6';
+import * as store from './store.js?v=0.7.1';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.7.1';
+import { compressImage } from './images.js?v=0.7.1';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -106,13 +106,18 @@ async function render() {
   const tab = hash.startsWith('#/scan') || hash.startsWith('#/import') ? 'scan' : hash.startsWith('#/event') ? 'events' : hash.startsWith('#/more') ? 'more' : 'recipes';
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const c = store.cloud;
+  const jm = hash.match(/^#\/join\/([A-Za-z0-9]{6})$/);
+  if (jm) {
+    try { localStorage.setItem('fork.join', jm[1].toUpperCase()); } catch { /* private mode */ }
+    if (c.session.user) return joinFromLink();
+  }
   const isPublic = /^#\/(r|m|em)\//.test(hash) || hash === '#/help';
   clearInterval(state.menuTimer);
   if (!/menu$|^#\/(m|em)\//.test(hash)) document.body.classList.remove('display');
   document.getElementById('pagesize').textContent = '';
   const gated = c.configured && !isPublic && (!c.session.user || !c.session.household);
   document.getElementById('tabs').hidden = gated || (isPublic && c.configured && !c.session.household);
-  if (gated) return c.session.user ? householdView() : authView();
+  if (gated) return c.session.user ? (pendingJoin() ? joinFromLink() : householdView()) : authView();
   for (const [re, fn] of routes) {
     const m = hash.match(re);
     if (m) {
@@ -744,12 +749,10 @@ async function moreView() {
       ${c.canEdit() ? `
       <label class="f">Invite codes</label>
       <div class="coderow"><span>Editor</span><span class="code">${h(fam.inviteCode)}</span>
-        <button class="btn plain small" data-cp="${h(fam.inviteCode)}">Copy</button>
-        ${isOwner ? '<button class="btn ghost small" data-new="editor">New</button>' : ''}</div>
+        <span class="cbtns"><button class="btn plain small" data-cp="${h(fam.inviteCode)}">Copy code</button><button class="btn plain small" data-cp="${h(inviteLink(fam.inviteCode))}">Copy link</button>${isOwner ? '<button class="btn ghost small" data-new="editor">New code</button>' : ''}</span></div>
       <div class="coderow"><span>Contributor</span><span class="code">${h(fam.contributorCode)}</span>
-        <button class="btn plain small" data-cp="${h(fam.contributorCode)}">Copy</button>
-        ${isOwner ? '<button class="btn ghost small" data-new="contributor">New</button>' : ''}</div>
-      <div class="hint">People create an account in Fork, then enter a code to join. Give the editor code only to people you trust to change recipes.</div>` : ''}
+        <span class="cbtns"><button class="btn plain small" data-cp="${h(fam.contributorCode)}">Copy code</button><button class="btn plain small" data-cp="${h(inviteLink(fam.contributorCode))}">Copy link</button>${isOwner ? '<button class="btn ghost small" data-new="contributor">New code</button>' : ''}</span></div>
+      <div class="hint">Send the <b>link</b>: tapping it signs them up and adds them in one go. Or send the <b>code</b> to type in. Give editor ones only to people you trust to change recipes.</div>` : ''}
     </div>
 
     ${c.canEdit() ? `<div class="section"><h4>Share with other families</h4>
@@ -804,7 +807,7 @@ async function moreView() {
       <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
     ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
-    <p class="hint" style="text-align:center">Fork · version 0.6</p>`;
+    <p class="hint" style="text-align:center">Fork · version 0.7</p>`;
 
   const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
@@ -899,6 +902,7 @@ function authView() {
         <h1 class="brand">Fork</h1>
         <p class="sub">The family recipe box.</p>
       </div>
+      ${pendingJoin() ? '<div class="notice">You’ve been invited to a family cookbook. Create an account, or sign in if you have one, and you’ll be added automatically.</div>' : ''}
       <div class="seg"><button data-m="signin" class="${mode === 'signin' ? 'on' : ''}">Sign in</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Create account</button></div>
       <form id="auth">
         ${mode === 'signup' ? '<label class="f">Your name</label><input type="text" id="name" autocomplete="name" required placeholder="Mark">' : ''}
@@ -921,6 +925,26 @@ function authView() {
     });
   };
   draw();
+}
+
+const pendingJoin = () => { try { return localStorage.getItem('fork.join'); } catch { return null; } };
+const inviteLink = code => `${location.origin}${location.pathname}#/join/${code}`;
+
+// Someone tapped an invite link: join that cookbook as soon as they're signed in.
+async function joinFromLink() {
+  const c = store.cloud;
+  const code = pendingJoin();
+  try { localStorage.removeItem('fork.join'); } catch { /* ignore */ }
+  if (!code) { location.hash = '#/'; return; }
+  view.innerHTML = '<div class="empty">Joining the cookbook…</div>';
+  try {
+    await c.joinHousehold(code);
+    state.box = 'ours';
+    toast(`Welcome to ${c.session.household.name}!`);
+  } catch (err) {
+    alert(`That invite link didn’t work: ${err.message}. Ask for a new link or code.`);
+  }
+  if (location.hash === '#/') render(); else location.hash = '#/';
 }
 
 function householdView() {
@@ -1091,7 +1115,7 @@ async function eventMenuView(id, { pub = false } = {}) {
 const FAQ = [
   ['Getting started', [
     ['What is Fork?', 'Fork is our family’s recipe box. It holds old recipe cards that have been scanned in, recipes saved from websites, and notes about what we made for family events.'],
-    ['How do I get in?', 'Your invite code comes by email from the person who invited you. It’s 6 letters and numbers, like K7Q2XM. In Fork, tap “Create account” and enter your name, email and a password. Then type the code from that email under “Join with an invite code” and tap Join. Can’t find the email? Check your spam or junk folder, or ask the person who invited you to send it again.'],
+    ['How do I get in?', 'If your invite email has a link, just tap it, create an account (or sign in), and you’re added automatically. Otherwise, your invite code comes by email from the person who invited you. It’s 6 letters and numbers, like K7Q2XM. In Fork, tap “Create account” and enter your name, email and a password. Then type the code from that email under “Join with an invite code” and tap Join. Can’t find the email? Check your spam or junk folder, or ask the person who invited you to send it again.'],
     ['Can I put Fork on my Home Screen?', 'Yes. In Safari, tap the Share button, then “Add to Home Screen.” Open it from the new icon and sign in once more. After that it stays signed in.'],
     ['I forgot my password.', 'Ask the person who runs your cookbook. They’ll reset your account, and then you sign up again with the same email and rejoin with the code. Recipes you added stay in the cookbook.'],
     ['What do the roles mean?', 'Editors can add, change and delete any recipe or event, and approve new recipes. Contributors can see everything and add recipes, but an editor approves them first. Your role is shown on the More tab.'],
