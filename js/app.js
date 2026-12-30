@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.9.0';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.9.0';
-import { compressImage } from './images.js?v=0.9.0';
+import * as store from './store.js?v=0.9.1';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.9.1';
+import { compressImage } from './images.js?v=0.9.1';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -1235,6 +1235,45 @@ function helpView() {
       </div>`).join('')}
     <p class="hint" style="text-align:center">Still stuck? Ask the person who invited you.</p>`;
 }
+
+// ---------- Pull down to refresh (Home Screen app) ----------
+// iPhone gives Home Screen web apps no pull-to-refresh of their own, so Fork draws one.
+// Pull down from the top of any screen and let go to reload the newest recipes and app.
+(function pullToRefresh() {
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (!standalone) return;   // Safari already has its own
+  const ind = document.createElement('div');
+  ind.className = 'ptr';
+  ind.setAttribute('aria-hidden', 'true');
+  ind.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+  document.body.appendChild(ind);
+  const TRIGGER = 70, MAX = 110;
+  let startY = null, pull = 0;
+  const reset = () => { ind.style.transform = ''; ind.style.opacity = '0'; ind.classList.remove('ready'); };
+  addEventListener('touchstart', e => {
+    const blocked = window.scrollY > 0 || dlg.open || document.body.classList.contains('display') || e.touches.length > 1
+      || e.target.closest('input, textarea, select, dialog, .viewer');
+    startY = blocked ? null : e.touches[0].clientY;
+    pull = 0;
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0 || window.scrollY > 0) { pull = 0; reset(); return; }
+    pull = Math.min(MAX, dy * 0.5);
+    ind.style.opacity = String(Math.min(1, pull / TRIGGER));
+    ind.style.transform = `translate(-50%, ${pull}px) rotate(${pull * 3}deg)`;
+    ind.classList.toggle('ready', pull >= TRIGGER);
+  }, { passive: true });
+  addEventListener('touchend', () => {
+    if (startY === null) return;
+    startY = null;
+    if (pull >= TRIGGER) { ind.classList.add('spin'); setTimeout(() => location.reload(), 150); }
+    else reset();
+    pull = 0;
+  });
+  addEventListener('touchcancel', () => { startY = null; pull = 0; reset(); });
+})();
 
 // ---------- start ----------
 store.init().then(render).catch(err => {
