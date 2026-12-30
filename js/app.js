@@ -1,6 +1,6 @@
-import * as store from './store.js?v=0.8.2';
-import { scaleLine, scaleYield, fmt } from './scale.js?v=0.8.2';
-import { compressImage } from './images.js?v=0.8.2';
+import * as store from './store.js?v=0.9.0';
+import { scaleLine, scaleYield, fmt } from './scale.js?v=0.9.0';
+import { compressImage } from './images.js?v=0.9.0';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -830,6 +830,14 @@ async function moreView() {
       <div class="row"><input type="text" id="joinhh" placeholder="Invite code" maxlength="6" autocapitalize="characters" style="flex:1;text-transform:uppercase"><button class="btn small" id="jnhh">Join</button></div>
     </div>
 
+    <div class="section"><h4>Card reader this month</h4>
+      <div id="usage" class="hint">Checking…</div>
+    </div>
+    ${c.session.isAdmin ? `<div class="section"><h4>Card reader · all cookbooks</h4>
+      <div class="hint" style="margin-bottom:6px">You’re Fork’s administrator: these reads use your Anthropic API key. Leave a limit empty for no limit.</div>
+      <div id="usageall" class="hint">Checking…</div>
+    </div>` : ''}
+
     <div class="section"><h4>Photo storage</h4>
       <div id="gauge" class="hint">Checking…</div>
     </div>
@@ -851,7 +859,7 @@ async function moreView() {
       <div class="hint">In Safari, tap the Share button, then “Add to Home Screen.”${cloudOn ? ' You’ll sign in once more inside the Home Screen app.' : ''}</div>
     </div>
     ${cloudOn ? '<button class="btn plain wide" id="signout">Sign out</button>' : ''}
-    <p class="hint" style="text-align:center">Fork · version 0.7</p>`;
+    <p class="hint" style="text-align:center">Fork · version 0.9</p>`;
 
   const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { prompt('Copy:', t); } };
   $('#exp').addEventListener('click', async () => {
@@ -930,6 +938,24 @@ async function moreView() {
     } catch (err) { b.disabled = false; alert('Stopped: ' + err.message + '\nNothing on this phone was deleted. Try again.'); }
   });
   $('#signout')?.addEventListener('click', async () => { await c.signOut(); location.hash = '#/'; render(); });
+  c.readerUsage().then(u => {
+    const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+    $('#usage').innerHTML = `<div class="usage-big">${n(u.cards, 'card read', 'cards read')}</div>
+      <div>${n(u.links, 'link imported', 'links imported')}${u.links ? ` (${u.linksClaude} needed Claude)` : ''}</div>
+      <div>${u.limit === null || u.limit === undefined ? 'No monthly limit' : `Limit: ${u.limit} Claude reads a month · ${Math.max(0, u.limit - u.cards - u.linksClaude)} left`}</div>`;
+  }).catch(() => { $('#usage').textContent = 'Not available yet. Run the usage update (004_usage.sql) in Supabase.'; });
+  if (c.session.isAdmin) c.readerUsageAll().then(rows => {
+    const total = rows.reduce((a, r) => a + Number(r.month_claude), 0);
+    $('#usageall').innerHTML = `<div class="usage-big">${total} Claude read${total === 1 ? '' : 's'} this month, all cookbooks</div>
+      <table class="ut"><thead><tr><th scope="col">Cookbook</th><th scope="col">This month</th><th scope="col">Last month</th><th scope="col">Limit</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><th scope="row">${h(r.name)}</th><td>${r.month_claude}</td><td>${r.last_month_claude}</td>
+        <td><input type="number" min="0" inputmode="numeric" placeholder="None" value="${r.limit ?? ''}" data-lim="${h(r.id)}" aria-label="Monthly limit for ${h(r.name)}"></td></tr>`).join('')}
+      </tbody></table>`;
+    $$('[data-lim]').forEach(inp => inp.addEventListener('change', async () => {
+      const v = inp.value.trim() === '' ? null : Math.max(0, parseInt(inp.value, 10) || 0);
+      try { await c.setReaderLimit(inp.dataset.lim, v); toast(v === null ? 'Limit removed' : `Limit set to ${v} a month`); } catch (err) { alert(err.message); }
+    }));
+  }).catch(() => { $('#usageall').textContent = 'Not available yet.'; });
   c.photoStorageMb().then(mb => {
     const pct = Math.min(100, (mb / 1024) * 100);
     $('#gauge').innerHTML = `<div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>${mb} MB of 1,024 MB free-plan photo storage used (all families).`;

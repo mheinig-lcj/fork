@@ -1,6 +1,6 @@
 // Family sync through Supabase. Same shapes as local.js so the screens don't care.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.8.2';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=0.9.0';
 
 export const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
 export let sb = null;
@@ -37,6 +37,7 @@ async function loadHousehold() {
   session.members = pick
     ? check(await sb.from('members').select('user_id, display_name, role').eq('household_id', pick.household_id).order('created_at'))
     : [];
+  session.isAdmin = await sb.rpc('is_app_admin').then(r => !r.error && r.data === true, () => false);
   session.incoming = pick
     ? check(await sb.from('household_shares').select('from_household').eq('to_household', pick.household_id)).map(s => s.from_household)
     : [];
@@ -289,7 +290,7 @@ export async function exportAll() {
 
 // ---------- Card reading & link import (Edge Function "read-card") ----------
 async function callReader(body) {
-  const { data, error } = await sb.functions.invoke('read-card', { body });
+  const { data, error } = await sb.functions.invoke('read-card', { body: { ...body, householdId: session.household?.id } });
   if (error) {
     let msg = error.message;
     try { const j = await error.context.json(); msg = j.error || msg; } catch { /* keep message */ }
@@ -299,5 +300,10 @@ async function callReader(body) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
+// ---------- Card-reader usage ----------
+export const readerUsage = () => sb.rpc('reader_usage_for', { hid: session.household.id }).then(check);
+export const readerUsageAll = () => sb.rpc('reader_usage_all').then(check);
+export const setReaderLimit = (hid, lim) => sb.rpc('set_reader_limit', { hid, lim }).then(check);
+
 export const readCard = (images, categories) => callReader({ images, categories });
 export const importUrl = (url, categories) => callReader({ url, categories });

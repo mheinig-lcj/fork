@@ -22,13 +22,16 @@ Deno.serve(async (req) => {
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: { user } } = await admin.auth.getUser(token);
     if (!user) return json({ error: 'Please sign in to Fork first.' }, 401);
-    const { data: m } = await admin.from('members').select('household_id').eq('user_id', user.id).limit(1);
-    if (!m?.length) return json({ error: 'Join a family cookbook first.' }, 403);
-
     const body = await req.json();
+    // Which cookbook is this for? The one open in the app, if the person is in it; else their first.
+    const { data: m } = await admin.from('members').select('household_id').eq('user_id', user.id).order('created_at');
+    if (!m?.length) return json({ error: 'Join a family cookbook first.' }, 403);
+    const hid = m.some((x: { household_id: string }) => x.household_id === body.householdId) ? body.householdId : m[0].household_id;
     const categories: string[] = Array.isArray(body.categories) ? body.categories.slice(0, 60) : [];
-    if (Array.isArray(body.images) && body.images.length) return json(await readCard(body.images.slice(0, 4), categories));
-    if (typeof body.url === 'string' && body.url) return json(await importUrl(body.url, categories));
+    if (Array.isArray(body.images) && body.images.length) {
+      return json(await readCard(body.images.slice(0, 4), categories, { db: admin, hid, userId: user.id, kind: 'card' }));
+    }
+    if (typeof body.url === 'string' && body.url) return json(await importUrl(body.url, categories, { db: admin, hid, userId: user.id, kind: 'link' }));
     return json({ error: 'Nothing to read.' }, 400);
   } catch (e) {
     return json({ error: (e as Error).message || 'Something went wrong.' }, 500);
@@ -57,10 +60,28 @@ const TOOL = {
   },
 };
 
-async function claude(baseSystem: string, content: unknown[]) {
+// ---------- Usage: count each run per cookbook, and keep to its monthly limit ----------
+type Use = { db: any; hid: string; userId: string; kind: 'card' | 'link' };
+
+async function logUse(u: Use, usedClaude: boolean) {
+  try { await u.db.from('reader_usage').insert({ household_id: u.hid, user_id: u.userId, kind: u.kind, used_claude: usedClaude }); } catch { /* counting never blocks a read */ }
+}
+
+async function checkLimit(u: Use) {
+  const { data: h } = await u.db.from('households').select('name, reader_limit').eq('id', u.hid).maybeSingle();
+  if (h?.reader_limit === null || h?.reader_limit === undefined) return;
+  const { data: used } = await u.db.rpc('reader_month_count', { hid: u.hid });
+  if ((used ?? 0) >= h.reader_limit) {
+    throw new Error(`${h.name || 'This cookbook'} has used all ${h.reader_limit} card reads for this month. Type this recipe in for now, or ask the person who runs Fork to raise the limit.`);
+  }
+}
+
+async function claude(baseSystem: string, content: unknown[], u: Use) {
   const system = `${baseSystem}\nAlways answer by calling the save_recipe tool exactly once.`;
   const key = Deno.env.get('ANTHROPIC_API_KEY');
   if (!key) throw new Error('Card reading isn’t set up: add the ANTHROPIC_API_KEY secret in Supabase.');
+  await checkLimit(u);
+  await logUse(u, true);
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -94,14 +115,14 @@ Split the directions into short steps in order. Put margin notes, asides and tip
 Never invent or guess amounts. If something is unreadable, write [?] in its place and add it to "unclear".
 Several photos are the front and back of the same card.`;
 
-async function readCard(images: string[], categories: string[]) {
+async function readCard(images: string[], categories: string[], u: Use) {
   const content: unknown[] = images.map((src) => {
     const m = src.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
     if (!m) throw new Error('Unsupported photo.');
     return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } };
   });
   content.push({ type: 'text', text: `Read this recipe card.${categories.length ? ` Categories to choose from: ${categories.join(', ')}.` : ''}` });
-  const r = await claude(CARD_SYSTEM, content);
+  const r = await claude(CARD_SYSTEM, content, u);
   return {
     title: r.title || '', yield: r.yield || '', categories: r.categories || [],
     ingredients: r.ingredients || [], steps: r.steps || [], notes: r.notes || '',
@@ -150,15 +171,15 @@ const nameOf = (a: unknown): string => {
 const meta = (html: string, key: string) =>
   decode(html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)`, 'i'))?.[1] || '');
 
-async function importUrl(url: string, categories: string[]) {
-  let u: URL;
-  try { u = new URL(url); } catch { throw new Error('That doesn’t look like a web address.'); }
-  if (!/^https?:$/.test(u.protocol)) throw new Error('Only web links can be imported.');
-  const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Fork recipe importer)', Accept: 'text/html' }, redirect: 'follow' });
+async function importUrl(url: string, categories: string[], u: Use) {
+  let pageUrl: URL;
+  try { pageUrl = new URL(url); } catch { throw new Error('That doesn’t look like a web address.'); }
+  if (!/^https?:$/.test(pageUrl.protocol)) throw new Error('Only web links can be imported.');
+  const res = await fetch(pageUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Fork recipe importer)', Accept: 'text/html' }, redirect: 'follow' });
   if (!res.ok) throw new Error(`That site didn’t load (${res.status}).`);
   const html = (await res.text()).slice(0, 2_000_000);
-  const site = meta(html, 'og:site_name') || u.hostname.replace(/^www\./, '');
-  const source = { type: 'url', url: u.toString(), site, author: '' };
+  const site = meta(html, 'og:site_name') || pageUrl.hostname.replace(/^www\./, '');
+  const source = { type: 'url', url: pageUrl.toString(), site, author: '' };
 
   // 1) Most recipe sites publish structured recipe data.
   for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -168,6 +189,7 @@ async function importUrl(url: string, categories: string[]) {
     if (!r) continue;
     const ings = ((r.recipeIngredient || r.ingredients || []) as string[]).map(decode).filter(Boolean);
     if (!ings.length) continue;
+    await logUse(u, false);
     const y = r.recipeYield;
     const cat = r.recipeCategory;
     return {
@@ -185,8 +207,8 @@ async function importUrl(url: string, categories: string[]) {
   // 2) Otherwise let Claude pull it out of the page text.
   const text = decode(html.replace(/<(script|style|nav|footer|header)[\s\S]*?<\/\1>/gi, ' ')).slice(0, 40_000);
   const r = await claude('You extract a recipe from the text of a web page. Copy amounts exactly; never invent anything.', [
-    { type: 'text', text: `Page: ${u}\n${categories.length ? `Categories to choose from: ${categories.join(', ')}\n` : ''}\n${text}` },
-  ]);
+    { type: 'text', text: `Page: ${pageUrl}\n${categories.length ? `Categories to choose from: ${categories.join(', ')}\n` : ''}\n${text}` },
+  ], u);
   return {
     title: r.title || '', yield: r.yield || '', categories: r.categories || [],
     ingredients: r.ingredients || [], steps: r.steps || [], notes: r.notes || '', unclear: r.unclear || [],

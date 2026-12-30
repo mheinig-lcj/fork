@@ -4,7 +4,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 
 **Live app:** https://mheinig-lcj.github.io/fork/
 
-## What works now (v0.6)
+## What works now (v0.9)
 
 - **Recipes** — search by name, ingredient, category, event name or date; filter by category.
 - **Scan** — take photos of the front/back of a card (compressed to ~300 KB each). The photo stays with the recipe so the original handwriting is never lost.
@@ -14,6 +14,7 @@ A family recipe box for iPhone. Scan old recipe cards, scale batches, log the re
 - **Share & print** — QR code and link for every recipe; printable 4×6 card with the QR code.
 - **Backup** — download/restore everything as a JSON file.
 
+- **Card-reader usage** — each cookbook sees its Claude reads this month on the More tab; Fork's administrator (table `app_admins`) sees every cookbook and can set a monthly limit per cookbook.
 - **Help & FAQ** — answers for new people, reachable from the sign-in screen and the More tab.
 - **Menus** — a restaurant-style menu of the whole cookbook (grouped by category, optional public link the owner turns on) and a menu card for each event (public by link, dish names only). Both refresh every minute, print on letter paper, and have a full-screen display mode for a tablet.
 - **Roles & approval** — owner, editors (change anything, approve) and contributors (see everything, add recipes that wait for approval, can't change others' recipes). Separate editor and contributor invite codes.
@@ -25,7 +26,7 @@ Without Supabase values Fork runs on a single device (IndexedDB) with sample rec
 1. Create a Supabase project and turn off **Confirm email** (Authentication → Sign In / Providers → Email).
 2. Run `supabase/schema.sql` in the SQL Editor.
 3. Put the Project URL and publishable key in `js/config.js`.
-4. On a project set up before v0.4/v0.5, also run `supabase/002_contributors.sql` and `supabase/003_menus.sql` (`schema.sql` already includes both).
+4. On a project set up before these updates, also run `supabase/002_contributors.sql`, `003_menus.sql` and `004_usage.sql` (`schema.sql` already includes them), and redeploy the `read-card` function.
 5. `.github/workflows/keep-awake.yml` pings the database every 3 days so the free project doesn't pause.
 
 ## Coming next
